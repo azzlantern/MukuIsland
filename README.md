@@ -11,10 +11,10 @@
 
 本项目在立项与功能演进过程中受到了以下优秀作品与系统设计的启发：
 
-- **`HyperTransitIsland`（应用显示名：`公交地铁上岛`，`com.xiaomi.transitisland`）** — 作者：**酷安@往不忆**
+- **`HyperTransitIsland`** — 作者：**酷安@往不忆**
   本项目最早的核心灵感来源之一，借鉴了其围绕小米澎湃 OS 焦点通知协议实现高德公交/地铁超级岛展示、一键乘车码快捷入口及行程状态组织等思路。
 - **[zyl6932/HyperMusicCover](https://github.com/zyl6932/HyperMusicCover)**（`AGPL-3.0`）
-  借鉴学习了其面向 HyperOS 4 的 `libxposed`（API 102）模块化结构、Miuix 玻璃质感设置界面表达，以及公交地铁接入超级岛的实现参考。
+  借鉴并优化公交地铁接入超级岛的实现参考，同时学习了其面向 HyperOS 4 的 `libxposed`（API 102）模块化结构与 Miuix 玻璃质感设置界面表达。
 - **ColorOS 17 流体云（融合导航）**
   参考了进站/出站时机动态露出乘车码、剩余时间与到达时刻锚点、3D 车站/地标插画柔和融入等交互设计理念。
 
