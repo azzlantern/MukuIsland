@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MukuIsland</string>
+    <string name="module_description">面向 HyperOS 4 的扩展型超级岛模块，现已完整支持高德公交地铁、联程步行、静态地标与 NFC 出站消卡</string>
+    <string name="debug_title">实车调试与日志</string>
+    <string name="listener_label">MukuIsland 通知采集</string>
+    <string name="accessibility_label">MukuIsland 高德导航瞬时感知</string>
+    <string name="qr_shortcut_desc">一键出示乘车码</string>
+    <string name="accessibility_service_desc">仅在开启高德公交/地铁导航时本地读取线路、站点与车况以立即弹出超级岛，不读取其他应用且不联网上传任何内容</string>
+</resources>

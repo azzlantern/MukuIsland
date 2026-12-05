@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HyperOS 4 定制超级岛焦点通知卡片布局（MukuIsland）。
+  约束：仅使用 Android Framework 原生控件与 ImageView.setImageIcon，确保跨进程 RemoteViews 稳定膨胀。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ns_card_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <!-- 深色玻璃右半区柔和护眼渐隐遮罩（高度对齐 98dp 不撑高无进度条卡片，避免亮壁纸透色发虚） -->
+    <ImageView
+        android:id="@+id/ns_right_scrim"
+        android:layout_width="220dp"
+        android:layout_height="98dp"
+        android:layout_gravity="top|end"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <!-- 静态城市地标插画（四周柔和羽化透明融合进 HyperOS 原生通透玻璃，无生硬边界） -->
+    <ImageView
+        android:id="@+id/ns_card_landmark"
+        android:layout_width="210dp"
+        android:layout_height="98dp"
+        android:layout_gravity="top|end"
+        android:contentDescription="@null"
+        android:scaleType="fitEnd"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/ns_card_content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="14dp">
+
+        <!-- 顶行：线路/模式图标 + 线路方向 + 右侧实时辅助信息 -->
+        <LinearLayout
+            android:id="@+id/ns_row_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/ns_header_chip"
+                android:layout_width="wrap_content"
+                android:layout_height="22dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="fitStart" />
+
+            <TextView
+                android:id="@+id/ns_header_line"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="mipro-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:shadowColor="#28000000"
+                android:shadowDy="0.5"
+                android:shadowRadius="1.5"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/ns_header_eta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:ellipsize="end"
+                android:fontFamily="mipro-demibold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:shadowColor="#28000000"
+                android:shadowDy="0.5"
+                android:shadowRadius="1.5"
+                android:textSize="13sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 中行：核心状态大字 + 引导说明 + 右侧高亮出口/换乘胶囊 -->
+        <LinearLayout
+            android:id="@+id/ns_row_main"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/ns_primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="mipro-demibold"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textSize="22sp" />
+
+                <TextView
+                    android:id="@+id/ns_secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:fontFamily="mipro"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/ns_qr_btn"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/qr_shortcut_desc"
+                android:scaleType="centerInside"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/ns_right_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="fitEnd"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 节点进度轨道 + 原生文字节点标签（字体不随卡片宽度拉伸变形） -->
+        <LinearLayout
+            android:id="@+id/ns_progress_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ns_progress_bar"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+
+            <LinearLayout
+                android:id="@+id/ns_progress_labels"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/ns_node_1"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="mipro-medium"
+                    android:gravity="start"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:maxWidth="136dp"
+                    android:paddingEnd="4dp"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:id="@+id/ns_node_2_wrap"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/ns_node_2"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="mipro-medium"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:maxWidth="88dp"
+                        android:shadowColor="#28000000"
+                        android:shadowDy="0.5"
+                        android:shadowRadius="1.5"
+                        android:textSize="11sp" />
+
+                    <ImageView
+                        android:id="@+id/ns_node_2_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="3dp"
+                        android:adjustViewBounds="true"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/ns_node_3_wrap"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end|center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/ns_node_3"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="mipro-medium"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:maxWidth="104dp"
+                        android:shadowColor="#28000000"
+                        android:shadowDy="0.5"
+                        android:shadowRadius="1.5"
+                        android:textSize="11sp" />
+
+                    <ImageView
+                        android:id="@+id/ns_node_3_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="3dp"
+                        android:adjustViewBounds="true"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 被动步行期快捷动作按钮（仅在需要时出现「步行导航」） -->
+        <LinearLayout
+            android:id="@+id/ns_row_action"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <FrameLayout
+                android:id="@+id/ns_walk_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:minWidth="96dp">
+
+                <ImageView
+                    android:id="@+id/ns_walk_btn_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+
+                <TextView
+                    android:id="@+id/ns_walk_btn_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:ellipsize="end"
+                    android:fontFamily="mipro-demibold"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:textSize="13sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
