@@ -30,6 +30,9 @@ internal object TransitDrawables {
     private val PAREN_STRIP = Regex("[(（][^)）]*[)）]")
     private val DIGITS = Regex("\\d+")
 
+    /** 跟随系统默认字体族（如 MiSans）的加粗字形，避免硬编码 sans-serif 回退导致割裂感。 */
+    private val SYSTEM_BOLD_TYPEFACE: Typeface by lazy { Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+
     fun lineCircleBadge(line: String, bg: Int, fg: Int): Bitmap {
         val size = 96
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -41,7 +44,7 @@ internal object TransitDrawables {
         val digits = DIGITS.find(line)?.value
         val label = digits ?: line.removePrefix("地铁").removeSuffix("线").take(2).ifEmpty { "M" }
         p.color = if (Color.alpha(fg) == 0) Color.WHITE else fg
-        p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        p.typeface = SYSTEM_BOLD_TYPEFACE
         p.textAlign = Paint.Align.CENTER
         p.textSize = when {
             label.length <= 1 -> 54f
@@ -56,7 +59,7 @@ internal object TransitDrawables {
     fun capsuleChip(raw: String, bg: Int, dp: Float): Bitmap {
         val text = raw.replace(PAREN_STRIP, "").trim().ifEmpty { raw.trim() }
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = SYSTEM_BOLD_TYPEFACE
             textSize = 13f * dp
         }
         val h = (p.fontMetrics.bottom - p.fontMetrics.top) + 6f * dp
@@ -80,7 +83,7 @@ internal object TransitDrawables {
         val clean = code.replace(PAREN_STRIP, "").trim().ifEmpty { code.trim() }
         val h = (14f * dp).roundToInt().coerceAtLeast(14)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = SYSTEM_BOLD_TYPEFACE
             textSize = 9.5f * dp
         }
         val w = maxOf((p.measureText(clean) + 7f * dp).roundToInt(), h)
@@ -201,7 +204,7 @@ internal object TransitDrawables {
     fun focalBadge(text: String, bg: Int, dp: Float): Bitmap {
         val clean = text.trim()
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = SYSTEM_BOLD_TYPEFACE
             textSize = 15f * dp
         }
         val h = (34f * dp).toInt().coerceAtLeast(1)
@@ -280,10 +283,10 @@ internal object TransitDrawables {
     }
 
     /**
-     * 为自定义 HyperOS 4 卡片绘制极简几何站点进度条（方案 1）：
-     * - `3.5dp` 细胶囊轨道（25% 半透白底轨 + 纯白高亮进度轨）
-     * - `5.5dp` 站点小圆点（严格与下方站名 1 对 1 对齐，去掉纯黑圆心）
-     * - `9.5dp` 纯白发光当前位置圆点（外围柔和径向光晕，深浅底双适配）
+     * 为自定义 HyperOS 4 卡片与预览组件绘制原生同款「线路色分段进度条」：
+     * - 按线路着色的分节胶囊轨道 + 半透白未完成轨道（暗底自动提亮线路色）
+     * - 节点圆点带透明分隔间隙，与 HyperOS 原生模版 20 视觉语言一致
+     * - 竖直短线当前位置游标（亮白/临站琥珀高光）+ 最右端同心圆靶心终点图标
      */
     fun progressTrackGraphic(
         nodeCount: Int,
@@ -293,56 +296,71 @@ internal object TransitDrawables {
         isNearHighlight: Boolean,
         darkSurface: Boolean,
         dp: Float,
+        lineColor: Int = 0xFF3B82F6.toInt(),
     ): Bitmap {
         val w = (310f * dp).roundToInt().coerceAtLeast(100)
-        val h = (16f * dp).roundToInt().coerceAtLeast(16)
+        val h = (18f * dp).roundToInt().coerceAtLeast(18)
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
+        val layer = c.saveLayer(0f, 0f, w.toFloat(), h.toFloat(), null)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
         val cy = h / 2f
-        val padLeft = 11f * dp
-        val padRight = 11f * dp
-        val trackHeight = 3.5f * dp
+        val padLeft = 4f * dp
+        val targetOuterR = 5.2f * dp
+        val endX = w - targetOuterR - 2.5f * dp
+        val trackHeight = 4.2f * dp
         val trackRadius = trackHeight / 2f
+        val span = (endX - padLeft).coerceAtLeast(40f * dp)
 
-        val trackColor = if (darkSurface) 0x40FFFFFF else 0x260F172A
-        val fillColor = if (darkSurface) 0xF5FFFFFF.toInt() else 0xD90F172A.toInt()
-        val reachedDotColor = if (darkSurface) Color.WHITE else 0xFF0F172A.toInt()
-        val pendingDotColor = if (darkSurface) 0x7AFFFFFF else 0x4D0F172A
+        val tone = resolveTrackTone(lineColor, darkSurface)
+        val unreachedTrack = if (darkSurface) 0x45FFFFFF else 0x260F172A
+        val unreachedDot = if (darkSurface) 0x85FFFFFF.toInt() else 0x4D0F172A
+        val cursorColor = when {
+            isNearHighlight && darkSurface -> 0xFFFBBF24.toInt()
+            isNearHighlight -> 0xFFD97706.toInt()
+            darkSurface -> Color.WHITE
+            else -> tone
+        }
 
-        // 1. 统一细胶囊底轨（3.5dp）
-        p.color = trackColor
+        // 计算连续进度占比与游标 X 坐标
+        val count = nodeCount.coerceIn(0, 4)
+        val ratio = when {
+            fillRatio >= 0f -> fillRatio.coerceIn(0f, 1f)
+            count <= 1 -> 0.5f
+            else -> {
+                val base = activeNodeIdx.coerceIn(0, count - 1).toFloat() / (count - 1).toFloat()
+                if (betweenNodes && activeNodeIdx > 0) {
+                    val prev = (activeNodeIdx - 1).toFloat() / (count - 1).toFloat()
+                    (prev + base) / 2f
+                } else {
+                    base
+                }
+            }
+        }.coerceIn(0.06f, 1.0f)
+
+        val finished = ratio >= 0.985f
+        val activeX = if (finished) {
+            endX - targetOuterR - 2f * dp
+        } else {
+            (padLeft + span * ratio).coerceIn(padLeft + 8f * dp, endX - targetOuterR - 6.5f * dp)
+        }
+
+        // 1. 底层未完成半透白/浅灰轨道（止于终点靶心外圈边界）
+        val barEnd = endX - targetOuterR + 1f * dp
+        p.color = unreachedTrack
         c.drawRoundRect(
-            RectF(padLeft, cy - trackRadius, w - padRight, cy + trackRadius),
+            RectF(padLeft, cy - trackRadius, barEnd, cy + trackRadius),
             trackRadius,
             trackRadius,
             p,
         )
 
-        // 2. 计算 1 对 1 站点圆点横坐标与当前位置游标
-        val count = nodeCount.coerceIn(0, 3)
-        val positions = when (count) {
-            0 -> floatArrayOf()
-            1 -> floatArrayOf(padLeft)
-            2 -> floatArrayOf(padLeft, w - padRight)
-            else -> floatArrayOf(padLeft, w / 2f, w - padRight)
-        }
-        val activeX = when {
-            fillRatio >= 0f -> padLeft + (w - padLeft - padRight) * fillRatio.coerceIn(0.04f, 0.96f)
-            positions.isEmpty() -> padLeft
-            else -> {
-                val idx = activeNodeIdx.coerceIn(0, positions.lastIndex)
-                if (betweenNodes && idx > 0) {
-                    (positions[idx - 1] + positions[idx]) / 2f
-                } else {
-                    positions[idx]
-                }
-            }
-        }
-
-        // 3. 高亮已完成进度轨
+        // 2. 已完成线路色高亮分段轨道
         val fillEnd = activeX.coerceAtLeast(padLeft + trackHeight)
-        p.color = fillColor
+        p.color = tone
         c.drawRoundRect(
             RectF(padLeft, cy - trackRadius, fillEnd, cy + trackRadius),
             trackRadius,
@@ -350,54 +368,67 @@ internal object TransitDrawables {
             p,
         )
 
-        // 4. 极简站点小圆点（5.5dp，严格 1 对 1 对齐下方站名）
-        val dotRadius = 2.75f * dp
-        for (x in positions) {
-            if (kotlin.math.abs(x - activeX) < 3.5f * dp) continue
-            val reached = x <= activeX + 1f
-            p.color = if (reached) reachedDotColor else pendingDotColor
-            c.drawCircle(x, cy, dotRadius, p)
+        // 3. 中继站点节点圆点（自带透明呼吸缝隙切分段落；仅 >=3 个节点或有中间节点时绘制）
+        val dotRadius = 2.7f * dp
+        val clearDotRadius = dotRadius + 1.7f * dp
+        val midRatios = when {
+            count >= 4 -> floatArrayOf(0.24f, 0.50f, 0.76f)
+            count == 3 -> floatArrayOf(0.28f, 0.62f)
+            else -> floatArrayOf()
+        }
+        for (mr in midRatios) {
+            val dx = padLeft + span * mr
+            if (kotlin.math.abs(dx - activeX) < 5.2f * dp) continue
+            if (endX - dx < targetOuterR + 5f * dp) continue
+            c.drawCircle(dx, cy, clearDotRadius, clearPaint)
+            p.color = if (dx <= activeX) tone else unreachedDot
+            c.drawCircle(dx, cy, dotRadius, p)
         }
 
-        // 5. 纯白发光当前指示圆点（9.5dp 核心 + 柔和外光晕）
-        val activeDotRadius = 4.75f * dp
-        val haloRadius = 7.75f * dp
-        if (darkSurface) {
-            val haloInner = if (isNearHighlight) 0x80FDE68A.toInt() else 0x73FFFFFF
-            val haloMid = if (isNearHighlight) 0x2DFDE68A else 0x26FFFFFF
-            p.shader = RadialGradient(
-                activeX,
-                cy,
-                haloRadius,
-                intArrayOf(haloInner, haloMid, 0x00FFFFFF),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
+        // 4. 当前进度竖直短线游标（带左右透明间隙切分轨道，末站满格时由靶心接管）
+        if (!finished) {
+            val clearHalfW = 2.9f * dp
+            c.drawRect(activeX - clearHalfW, 0f, activeX + clearHalfW, h.toFloat(), clearPaint)
+            val cursorHalfW = 1.4f * dp
+            val cursorHalfH = 6.2f * dp
+            p.color = cursorColor
+            c.drawRoundRect(
+                RectF(activeX - cursorHalfW, cy - cursorHalfH, activeX + cursorHalfW, cy + cursorHalfH),
+                cursorHalfW,
+                cursorHalfW,
+                p,
             )
-            c.drawCircle(activeX, cy, haloRadius, p)
-            p.shader = null
-            p.color = Color.WHITE
-            c.drawCircle(activeX, cy, activeDotRadius, p)
-        } else {
-            p.shader = RadialGradient(
-                activeX,
-                cy,
-                haloRadius,
-                intArrayOf(0x380F172A, 0x000F172A),
-                null,
-                Shader.TileMode.CLAMP,
-            )
-            c.drawCircle(activeX, cy, haloRadius, p)
-            p.shader = null
-            p.color = 0xFF0F172A.toInt()
-            c.drawCircle(activeX, cy, activeDotRadius, p)
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 1.25f * dp
-            p.color = Color.WHITE
-            c.drawCircle(activeX, cy, activeDotRadius - 0.4f * dp, p)
-            p.style = Paint.Style.FILL
         }
 
+        // 5. 最右端同心圆靶心终点图标（先清除底层轨道交接处防粘连）
+        c.drawCircle(endX, cy, targetOuterR + 1.8f * dp, clearPaint)
+        p.color = tone
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.7f * dp
+        c.drawCircle(endX, cy, targetOuterR - 0.85f * dp, p)
+        p.style = Paint.Style.FILL
+        c.drawCircle(endX, cy, 2.35f * dp, p)
+
+        c.restoreToCount(layer)
         return b
+    }
+
+    /** 深色毛玻璃底自动适度提亮偏暗线路色，兼顾高对比度与原本线路色相辨识度。 */
+    private fun resolveTrackTone(lineColor: Int, darkSurface: Boolean): Int {
+        val raw = if (lineColor == 0 || lineColor == com.mukutobi233.island.amap.TransitCodes.DEFAULT_COLOR_INT) {
+            0xFF3B82F6.toInt()
+        } else {
+            lineColor
+        }
+        val hsv = FloatArray(3)
+        Color.colorToHSV(raw, hsv)
+        if (darkSurface) {
+            if (hsv[2] < 0.86f) hsv[2] = 0.86f
+            if (hsv[1] > 0.78f) hsv[1] = 0.78f
+        } else if (hsv[2] > 0.76f) {
+            hsv[2] = 0.76f
+        }
+        return Color.HSVToColor(hsv)
     }
 
     /**

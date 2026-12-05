@@ -156,14 +156,15 @@ internal object AmapTransitShare {
     private fun walkNaviUp(): Boolean =
         walkMsg != null && SystemClock.uptimeMillis() - walkMsgAt < WALK_NAVI_STALE_MS
 
-    fun onLandmarkBitmapReady() {
+    fun onLandmarkBitmapReady(): Boolean {
+        val ctx = appContext ?: return false
+        val entity = lastSent ?: return false
         worker.post {
-            val ctx = appContext ?: return@post
-            val entity = lastSent ?: return@post
             if (Xp.config.enabled) {
                 TransitIslandManager.update(ctx, entity)
             }
         }
+        return true
     }
 
     /** 响应通知栏按钮「步行导航」回高德前台后调用。 */

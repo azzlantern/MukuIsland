@@ -1063,7 +1063,7 @@ internal object AmapTransitCard {
             val firstTip = first.orderTip.trim().takeIf { it.isNotEmpty() && it != first.mainTitle.trim() }
             val after = when {
                 secondTimed -> {
-                    val nextBus = if (TransitCodes.isBus(cur.type)) "下班 ${formatSecondArrival(second)}" else formatSecondArrival(second)
+                    val nextBus = if (TransitCodes.isBus(cur.type)) "下趟 ${formatSecondArrival(second)}" else formatSecondArrival(second)
                     if (firstTip != null && firstTip.contains("距")) "$firstTip · $nextBus" else nextBus
                 }
                 firstTip != null -> {

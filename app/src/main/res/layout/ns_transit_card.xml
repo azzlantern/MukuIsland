@@ -160,7 +160,7 @@
             <ImageView
                 android:id="@+id/ns_progress_bar"
                 android:layout_width="match_parent"
-                android:layout_height="16dp"
+                android:layout_height="18dp"
                 android:contentDescription="@null"
                 android:scaleType="fitXY" />
 

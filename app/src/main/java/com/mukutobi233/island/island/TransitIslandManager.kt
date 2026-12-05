@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
+import com.mukutobi233.island.R
 import com.mukutobi233.island.amap.AmapTransitCard
 import com.mukutobi233.island.amap.AmapTransitShare
 import com.mukutobi233.island.amap.TransitCodes
@@ -41,21 +42,21 @@ internal object TransitIslandManager {
     const val NOTIFICATION_ID = 1239
     private const val AMAP_WALK_ID = 1236
     private const val AMAP_UA_ID = 1237
-    private const val CHANNEL_ID = "mukuisland_transit"
+    private const val CHANNEL_ID = "mukuisland_transit_v2"
 
     private const val PIC_MAIN = "miui.focus.pic_mi_main"
     private const val PIC_LEFT = "miui.focus.pic_mi_left"
     private const val PIC_RIGHT = "miui.focus.pic_mi_right"
-    private const val PIC_VEHICLE = "miui.focus.pic_mi_vehicle"
-    private const val PIC_PIN = "miui.focus.pic_mi_pin"
-    private const val PIC_FLAG = "miui.focus.pic_mi_flag"
-    private const val PIC_WALKER = "miui.focus.pic_mi_walker"
     private const val AMAP_TURN_KEY = "miui.focus.pic_forward_v2"
     private const val AMAP_TURN_LARGE = "miui.focus.pic_large"
 
     private const val EXTRA_WALK = "mukuisland_transit_walk"
     private const val ACTION_WALK_KEY = "miui.focus.action_mi_walk"
     private const val ACTION_QR_KEY = "miui.focus.action_qr"
+
+    private val TRAILING_ARRIVAL_RE = Regex("(?:\\s*[·•]\\s*)?\\d{1,2}:\\d{2}到达$")
+    private val STOPS_RE = Regex("(\\d+)\\s*站")
+    private val MINS_RE = Regex("(\\d+)\\s*分钟?")
 
     private val FLOAT_AT = setOf(
         TransitCodes.ARRIVE_TRANSFER_STATION,
@@ -85,6 +86,15 @@ internal object TransitIslandManager {
 
     @Volatile
     private var walkAsked = false
+
+    @Volatile
+    private var localRefreshCtx: Context? = null
+
+    @Volatile
+    private var localEntityJson: String? = null
+
+    @Volatile
+    private var localConfig: TransitConfig? = null
 
     fun installHooks() {
         runCatching {
@@ -151,7 +161,7 @@ internal object TransitIslandManager {
         ctx: Context,
         entityJson: String?,
         configOverride: TransitConfig = Xp.config,
-        onLandmarkReady: () -> Unit = { AmapTransitShare.onLandmarkBitmapReady() },
+        onLandmarkReady: () -> Unit = ::onDefaultLandmarkReady,
     ): String {
         return try {
             val trip = entityJson?.let { AmapTransitCard.Trip.parse(JSONObject(it)) }
@@ -166,6 +176,9 @@ internal object TransitIslandManager {
                 return "${card.kind}(amap_walk_active)"
             }
             val isWalkNavi = card.kind == AmapTransitCard.Card.KIND_WALK_NAVI
+            localRefreshCtx = ctx.applicationContext
+            localEntityJson = entityJson
+            localConfig = cfg
             postNotification(ctx, trip, card, cfg, onLandmarkReady)
             if (isWalkNavi && !naviShown && cfg.unifyWalkIsland) {
                 ctx.getSystemService(NotificationManager::class.java)?.cancel(AMAP_WALK_ID)
@@ -180,12 +193,25 @@ internal object TransitIslandManager {
         }
     }
 
+    private fun onDefaultLandmarkReady() {
+        if (AmapTransitShare.onLandmarkBitmapReady()) return
+        val appCtx = localRefreshCtx ?: return
+        val json = localEntityJson ?: return
+        val cfg = localConfig ?: return
+        if (posted && cfg.enabled) {
+            update(appCtx, json, cfg)
+        }
+    }
+
     fun cancel(ctx: Context) {
         if (!posted) return
         posted = false
         naviShown = false
         lastStatus = null
+        localEntityJson = null
+        localConfig = null
         ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        FocusPermissionHelper.ensureXmsfRestoredOnCancel(ctx)
         Xp.log("${TAG}已取消超级岛通知")
     }
 
@@ -200,7 +226,7 @@ internal object TransitIslandManager {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "公交地铁超级岛", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                NotificationChannel(CHANNEL_ID, "公交地铁超级岛", NotificationManager.IMPORTANCE_HIGH).apply {
                     setSound(null, null)
                     enableVibration(false)
                     setShowBadge(false)
@@ -233,9 +259,10 @@ internal object TransitIslandManager {
 
         val statusKey = "${c.status}|${c.kind}"
         val isMilestoneChange = statusKey != lastStatus
+        val isFirstPost = !posted
         lastStatus = statusKey
         val busLastStopFloat = !c.isSubway && c.status == TransitCodes.NEXT_DESTINATION
-        val shouldFloat = isMilestoneChange && (c.status in FLOAT_AT || busLastStopFloat)
+        val shouldFloat = isFirstPost || (isMilestoneChange && (c.status in FLOAT_AT || busLastStopFloat))
 
         val dp = Resources.getSystem().displayMetrics.density
         val badgeBmp = when {
@@ -248,10 +275,6 @@ internal object TransitIslandManager {
             walkNavi -> turnIcon ?: Icon.createWithBitmap(badgeBmp)
             else -> Icon.createWithBitmap(badgeBmp)
         }
-
-        val busWaitPercent = if (c.kind == AmapTransitCard.Card.KIND_WAITING && !c.isSubway) {
-            resolveBusWaitProgressPercent(c)
-        } else -1
 
         val pics = Bundle().apply {
             putParcelable(PIC_MAIN, mainIcon)
@@ -266,19 +289,11 @@ internal object TransitIslandManager {
                     else -> Icon.createWithBitmap(badgeBmp)
                 },
             )
-            if (c.progress >= 0) {
-                putParcelable(PIC_WALKER, Icon.createWithBitmap(TransitDrawables.walkerBadge()))
-            }
             if (c.rightLine.isNotEmpty()) {
                 putParcelable(
                     PIC_RIGHT,
                     Icon.createWithBitmap(TransitDrawables.capsuleChip(c.rightLine, c.rightLineColor, dp)),
                 )
-            }
-            if (c.stations != null || busWaitPercent >= 0) {
-                putParcelable(PIC_VEHICLE, Icon.createWithBitmap(TransitDrawables.templateVehicle(c.isSubway, c.lineBg, dp)))
-                putParcelable(PIC_PIN, Icon.createWithBitmap(TransitDrawables.templatePin(c.lineBg, dp)))
-                putParcelable(PIC_FLAG, Icon.createWithBitmap(TransitDrawables.templateFlag(dp)))
             }
         }
 
@@ -314,8 +329,9 @@ internal object TransitIslandManager {
             )
         } else null
 
-        val showWalkAction = c.button.isNotEmpty() && cfg.showWalkButton && walkTap != null
-        val showQrAction = !showWalkAction && cfg.showQrShortcut && qrTap != null && isQrShortcutEligible(trip, c)
+        val template20Mode = isTemplate20RidingStage(c)
+        val showWalkAction = !template20Mode && c.button.isNotEmpty() && cfg.showWalkButton && walkTap != null
+        val showQrAction = !template20Mode && !showWalkAction && cfg.showQrShortcut && qrTap != null && isQrShortcutEligible(trip, c)
 
         val param = buildFocusParamJson(
             trip = trip,
@@ -326,11 +342,14 @@ internal object TransitIslandManager {
             lineRow = lineRow,
             milestone = isMilestoneChange,
             shouldFloat = shouldFloat,
+            protocolVersion = FocusPermissionHelper.focusProtocolVersion(ctx).coerceAtLeast(1),
             includeWalkAction = showWalkAction,
             includeQrAction = showQrAction,
         )
         val extras = Bundle().apply {
             putBundle("miui.focus.pics", pics)
+            putParcelable("miui.appIcon", mainIcon)
+            putString("miui.focus.param.channeltype", "travel01")
             putString("miui.focus.param", JSONObject().put("param_v2", param).toString())
             if (showWalkAction) {
                 putBundle(
@@ -370,12 +389,13 @@ internal object TransitIslandManager {
         }
 
         val n = Notification.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(resolveSmallIcon(ctx))
+            .setSmallIcon(R.drawable.ic_stat_transit)
             .setContentTitle(title)
             .setContentText(content.ifEmpty { lineRow })
             .setCategory(Notification.CATEGORY_NAVIGATION)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
-            .setOnlyAlertOnce(!isMilestoneChange)
+            .setOnlyAlertOnce(!shouldFloat)
             .setShowWhen(false)
             .setTimeoutAfter(timeoutFor(c.status))
             .setContentIntent(cardTap)
@@ -407,13 +427,18 @@ internal object TransitIslandManager {
             }
         }
 
-        nm.notify(NOTIFICATION_ID, n)
+        // 免 Root 降级标准模板且启用 Shizuku 云控绕过时，在 com.xiaomi.xmsf 临时断网窗口内发布并自动恢复联网
+        if (effectiveMode == CardRenderMode.SYSTEM_TEMPLATE &&
+            cfg.shizukuXmsfBypass &&
+            FocusPermissionHelper.isShizukuAuthorized()
+        ) {
+            FocusPermissionHelper.runWithXmsfBypassAsync(ctx) {
+                nm.notify(NOTIFICATION_ID, n)
+            }
+        } else {
+            nm.notify(NOTIFICATION_ID, n)
+        }
         posted = true
-    }
-
-    private fun resolveSmallIcon(ctx: Context): Int {
-        val id = ctx.resources.getIdentifier("notification_amap", "drawable", ctx.packageName)
-        return if (id != 0) id else ctx.applicationInfo.icon
     }
 
     private fun buildQrShortcutIntent(ctx: Context, target: QrTarget, amapFallbackDeepLink: String): Intent {
@@ -516,6 +541,28 @@ internal object TransitIslandManager {
         return -1
     }
 
+    internal fun isTemplate20RidingStage(c: AmapTransitCard.Card): Boolean =
+        c.kind == AmapTransitCard.Card.KIND_RIDING || c.kind == AmapTransitCard.Card.KIND_TRANSFER
+
+    internal fun isWaitArrivingSoon(c: AmapTransitCard.Card): Boolean {
+        if (c.kind != AmapTransitCard.Card.KIND_WAITING) return false
+        val wait = c.waiting?.firstOrNull()
+        val combined = listOfNotNull(
+            wait?.realtime1,
+            wait?.realtime2,
+            c.rightGray,
+            c.rightWhite,
+        ).joinToString(" ")
+        if (combined.contains("即将进站") || combined.contains("进站中") || combined.contains("已进站")) {
+            return true
+        }
+        if (c.rightGray.trim() == "进站") return true
+        val stops = STOPS_RE.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (stops != null && stops <= 1) return true
+        val mins = MINS_RE.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return mins != null && mins in 1..3
+    }
+
     internal fun buildFocusParamJson(
         trip: AmapTransitCard.Trip,
         c: AmapTransitCard.Card,
@@ -525,8 +572,9 @@ internal object TransitIslandManager {
         lineRow: String,
         milestone: Boolean,
         shouldFloat: Boolean,
-        includeWalkAction: Boolean = c.button.isNotEmpty() && cfg.showWalkButton,
-        includeQrAction: Boolean = !includeWalkAction && cfg.showQrShortcut && isQrShortcutEligible(trip, c),
+        protocolVersion: Int = 3,
+        includeWalkAction: Boolean = !isTemplate20RidingStage(c) && c.button.isNotEmpty() && cfg.showWalkButton,
+        includeQrAction: Boolean = !isTemplate20RidingStage(c) && !includeWalkAction && cfg.showQrShortcut && isQrShortcutEligible(trip, c),
     ): JSONObject {
         val compact = cfg.capsuleDensity == CapsuleDensity.COMPACT
         val leftTitle = if (compact && c.leftLine.isNotEmpty()) "" else c.leftWhite
@@ -536,14 +584,25 @@ internal object TransitIslandManager {
             listOf(c.rightWhite, c.rightGray).filter { it.isNotEmpty() }.joinToString(" ")
         }
         val highlightNear = cfg.nearStopHighlight > 0 && c.remainStops in 1..cfg.nearStopHighlight
+        val template20Mode = isTemplate20RidingStage(c)
+        val waitSoon = isWaitArrivingSoon(c)
         val business = if (c.kind == AmapTransitCard.Card.KIND_WALK || c.kind == AmapTransitCard.Card.KIND_WALK_NAVI) {
             "navigation"
         } else {
             "transit"
         }
 
+        val baseTitle = resolveBaseTitle(c, title)
+        val baseContent = resolveBaseContent(trip, c, content, lineRow)
+        val baseSpecial = resolveBaseSpecialTitle(trip, c)
+        val smallIslandTitle = rightTitle.ifEmpty { baseTitle }
+
         val island = JSONObject()
             .put("islandProperty", 1)
+            .put("islandOrder", false)
+            .put("dismissIsland", false)
+            .put("needCloseAnimation", true)
+            .put("islandTimeout", 7200)
             .put(
                 "bigIslandArea",
                 JSONObject()
@@ -556,7 +615,10 @@ internal object TransitIslandManager {
                                 "textInfo",
                                 JSONObject()
                                     .put("title", leftTitle)
-                                    .put("showHighlightColor", false),
+                                    .put("content", "")
+                                    .put("showHighlightColor", false)
+                                    // 关闭窄体压缩，沿用系统默认 MiSans 字体以保持胶囊与展开态字形统一
+                                    .put("narrowFont", false),
                             ),
                     )
                     .put(
@@ -571,121 +633,358 @@ internal object TransitIslandManager {
                             .put(
                                 "textInfo",
                                 JSONObject()
-                                    .put("title", rightTitle)
-                                    .put("showHighlightColor", highlightNear),
+                                    .put("title", smallIslandTitle)
+                                    .put("content", "")
+                                    .put("showHighlightColor", highlightNear || waitSoon)
+                                    .put("narrowFont", false),
                             ),
                     ),
             )
             .put(
                 "smallIslandArea",
-                JSONObject().put("picInfo", JSONObject().put("type", 1).put("pic", PIC_MAIN)),
+                JSONObject().put(
+                    "imageTextInfoRight",
+                    JSONObject()
+                        .put("type", 6)
+                        .put(
+                            "textInfo",
+                            JSONObject()
+                                .put("title", smallIslandTitle)
+                                .put("showHighlightColor", highlightNear || waitSoon)
+                                .put("narrowFont", false),
+                        )
+                        .put("picInfo", JSONObject().put("type", 4).put("pic", PIC_MAIN)),
+                ),
             )
-
-        val o = JSONObject()
-            .put("protocol", 1)
-            .put("scene", "template_v2")
-            .put("business", business)
-            .put("ticker", c.lockTitle)
-            .put("tickerPic", PIC_MAIN)
-            .put("aodTitle", c.lockTitle)
-            .put("aodPic", PIC_MAIN)
-            .put("enableFloat", shouldFloat)
-            .put("islandFirstFloat", shouldFloat)
-            .put("reopen", if (milestone) "reopen" else "close")
-            .put("updatable", true)
-            .put("param_island", island)
-            .put("title", title)
-            .put("content", content)
-            .put("showSmallIcon", false)
-            .put("padding", true)
-            .put(
-                "baseInfo",
-                JSONObject()
-                    .put("type", 2)
-                    .put("title", title)
-                    .put("content", content)
-                    .put("subContent", lineRow),
-            )
-            .put("picInfo", JSONObject().put("type", 1).put("pic", PIC_MAIN))
 
         if (highlightNear) {
             island.put("highlightColor", "#F59E0B")
+        } else if (waitSoon) {
+            island.put("highlightColor", "#34D399")
         }
 
-        // 动作按钮严格控制最多 1 项：步行期优先步行导航，候车/临近出站场景提供一键乘车码
-        when {
-            includeWalkAction && c.button.isNotEmpty() -> {
-                o.put(
-                    "actions",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("action", ACTION_WALK_KEY)
-                            .put("actionTitle", c.button)
-                            .put("type", 2)
-                            .put("actionTitleColor", "#FFFFFF")
-                            .put("actionBgColor", "#1AFFFFFF"),
-                    ),
-                )
-            }
-
-            includeQrAction -> {
-                o.put(
-                    "actions",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("action", ACTION_QR_KEY)
-                            .put("actionTitle", "乘车码")
-                            .put("type", 2)
-                            .put("actionTitleColor", "#FFFFFF")
-                            .put("actionBgColor", "#1AFFFFFF"),
-                    ),
-                )
-            }
+        val baseTitleColor = when {
+            template20Mode && (highlightNear || c.status == TransitCodes.NEXT_DESTINATION || c.kind == AmapTransitCard.Card.KIND_TRANSFER) ->
+                "#F59E0B"
+            !template20Mode && waitSoon -> "#34D399"
+            c.kind == AmapTransitCard.Card.KIND_OFF_ROUTE -> "#F59E0B"
+            else -> null
         }
 
-        val busWaitPercent = resolveBusWaitProgressPercent(c)
-        if (c.progress >= 0) {
-            o.put(
-                "progressInfo",
-                JSONObject()
-                    .put("progress", c.progress.coerceIn(0, 100))
-                    .put("colorProgress", "#4A86FF")
-                    .put("colorProgressEnd", TransitCodes.toHex(TransitCodes.blendColor(0xFF4A86FF.toInt(), 0xFF000000.toInt(), 0.25f)))
-                    .put("picForward", PIC_WALKER),
-            )
-        } else if (busWaitPercent >= 0) {
-            o.put(
-                "progressInfo",
-                JSONObject()
-                    .put("progress", busWaitPercent)
-                    .put("colorProgress", TransitCodes.toHex(c.lineBg))
-                    .put("colorProgressEnd", TransitCodes.toHex(TransitCodes.blendColor(c.lineBg, 0xFF000000.toInt(), 0.25f)))
-                    .put("picForward", PIC_VEHICLE)
-                    .put("picMiddle", PIC_PIN)
-                    .put("picEnd", PIC_FLAG),
-            )
-        } else if (c.stations != null && trip.current != null) {
-            val leg = trip.current
-            val total = leg.via.size + 1
-            val done = (total - (leg.remain ?: total)).coerceIn(0, total)
-            val rawPercent = if (trip.legPercent in 0.0..1.0) {
-                (trip.legPercent * 100).toInt()
+        val baseInfo = JSONObject()
+            .put("type", 2)
+            .put("title", baseTitle)
+            .put("content", baseContent)
+            .apply {
+                if (baseTitleColor != null) {
+                    put("colorTitle", baseTitleColor)
+                    put("colorTitleDark", baseTitleColor)
+                }
+                if (baseSpecial.isNotEmpty()) {
+                    put("specialTitle", baseSpecial)
+                }
+            }
+
+        val o = JSONObject()
+            .put("protocol", protocolVersion.coerceAtLeast(1))
+            .put("scene", "template_v2")
+            .put("business", business)
+            .put("ticker", c.lockTitle.ifEmpty { baseTitle })
+            .put("tickerPic", PIC_MAIN)
+            .put("aodTitle", c.lockTitle.ifEmpty { baseTitle })
+            .put("aodPic", PIC_MAIN)
+            .put("enableFloat", shouldFloat)
+            .put("islandFirstFloat", shouldFloat)
+            .put("isShowNotification", true)
+            .put("reopen", "reopen")
+            .put("updatable", true)
+            .put("param_island", island)
+            .put("title", baseTitle)
+            .put("content", baseContent)
+            .put("showSmallIcon", false)
+            .put("padding", true)
+            .put("baseInfo", baseInfo)
+            .put("picInfo", JSONObject().put("type", 1).put("pic", PIC_MAIN))
+
+        if (template20Mode) {
+            // 模版 20（乘车中 / 换乘）：文本组件 2 + 识别图形组件 1 + 进度组件 3（multiProgressInfo），绝对禁止下发按钮组件
+            val nodeCount = if (cfg.showProgressNodes) {
+                (c.stations?.size ?: ((trip.current?.via?.size ?: 0) + 2)).coerceIn(1, 4)
             } else {
-                done * 100 / total.coerceAtLeast(1)
+                0
             }
-            val percent = if (rawPercent in 1..4) 5 else rawPercent.coerceIn(0, 100)
+            val percent = resolveRideProgressPercent(trip, c, nodeCount)
+            val colorHex = resolveProgressColorHex(c.lineBg)
             o.put(
-                "progressInfo",
+                "multiProgressInfo",
                 JSONObject()
+                    .put("title", buildRideProgressTitle(c))
                     .put("progress", percent)
-                    .put("colorProgress", TransitCodes.toHex(c.lineBg))
-                    .put("colorProgressEnd", TransitCodes.toHex(TransitCodes.blendColor(c.lineBg, 0xFF000000.toInt(), 0.25f)))
-                    .put("picForward", PIC_VEHICLE)
-                    .put("picMiddle", PIC_PIN)
-                    .put("picEnd", PIC_FLAG),
+                    .put("color", colorHex)
+                    .put("points", nodeCount),
             )
+        } else {
+            // 模版 10（候车 / 出站 / 步行）：文本组件 2 + 识别图形组件 1 + 按钮组件 3（仅用 hintInfo.actionInfo，避免与顶层 actions 上下重复）
+            val hintTitle = buildTemplate10HintTitle(c)
+            val actionKey: String?
+            val actionLabel: String?
+            when {
+                includeWalkAction && c.button.isNotEmpty() -> {
+                    actionKey = ACTION_WALK_KEY
+                    actionLabel = c.button
+                }
+                includeQrAction -> {
+                    actionKey = ACTION_QR_KEY
+                    actionLabel = "乘车码"
+                }
+                else -> {
+                    actionKey = null
+                    actionLabel = null
+                }
+            }
+
+            val hintObj = JSONObject()
+                .put("type", 1)
+                .put("title", hintTitle)
+            if (actionKey != null && actionLabel != null) {
+                hintObj.put(
+                    "actionInfo",
+                    JSONObject()
+                        .put("action", actionKey)
+                        .put("actionTitle", actionLabel)
+                        .put("type", 2)
+                        .put("actionTitleColor", "#FFFFFF")
+                        .put("actionBgColor", "#1AFFFFFF"),
+                )
+            }
+            o.put("hintInfo", hintObj)
         }
         return o
+    }
+
+    private fun resolveBaseTitle(c: AmapTransitCard.Card, fallbackTitle: String): String = when (c.kind) {
+        AmapTransitCard.Card.KIND_TRANSFER -> {
+            val nextLine = c.rightLine.trim()
+            if (nextLine.isNotEmpty()) "即将换乘 $nextLine" else "准备换乘"
+        }
+        AmapTransitCard.Card.KIND_ARRIVAL -> {
+            val stop = c.primary.trim()
+            if (stop.isNotEmpty()) "已到站 $stop" else fallbackTitle
+        }
+        else -> fallbackTitle.ifEmpty { c.primary }.ifEmpty { c.lockTitle }
+    }
+
+    private fun resolveBaseContent(
+        trip: AmapTransitCard.Trip,
+        c: AmapTransitCard.Card,
+        fallbackContent: String,
+        lineRow: String,
+    ): String {
+        if (isTemplate20RidingStage(c)) {
+            val dirRaw = c.direction.trim()
+            val dir = when {
+                dirRaw.isEmpty() -> ""
+                dirRaw.startsWith("往") -> dirRaw
+                dirRaw.endsWith("方向") -> "往${dirRaw.removeSuffix("方向")}"
+                else -> dirRaw
+            }
+            val cleanSecondary = c.secondary
+                .replace(TRAILING_ARRIVAL_RE, "")
+                .trim()
+            val transferInfo = when {
+                c.kind == AmapTransitCard.Card.KIND_TRANSFER ->
+                    c.secondaryLine.trim().ifEmpty { c.rightWhite.trim() }
+                cleanSecondary.isNotEmpty() -> {
+                    val nextLine = findNextTransitShortLine(trip)
+                    val offName = trip.current?.offName?.trim().orEmpty()
+                    var enriched = if (offName.isNotEmpty() && cleanSecondary.contains("换乘") && !cleanSecondary.contains(offName)) {
+                        cleanSecondary.replaceFirst("换乘", " ${offName}换乘").replace("  ", " ").trim()
+                    } else {
+                        cleanSecondary
+                    }
+                    if (enriched.endsWith("换乘") && nextLine.isNotEmpty()) {
+                        enriched = "$enriched$nextLine"
+                    }
+                    enriched
+                }
+                else -> ""
+            }
+            return listOf(dir, transferInfo)
+                .filter { it.isNotEmpty() }
+                .joinToString(" · ")
+                .ifEmpty { lineRow }
+                .ifEmpty { fallbackContent }
+        }
+        return when (c.kind) {
+            AmapTransitCard.Card.KIND_WAITING -> {
+                lineRow.ifEmpty { c.lockSubtitle }.ifEmpty { fallbackContent }
+            }
+            AmapTransitCard.Card.KIND_ARRIVAL -> {
+                val exit = c.secondaryLine.trim()
+                val raw = c.lockSubtitle.trim()
+                if (exit.isNotEmpty()) {
+                    "请前往${exit}出站"
+                } else {
+                    raw.ifEmpty { "请准备下车" }
+                }
+            }
+            AmapTransitCard.Card.KIND_WALK -> {
+                val dest = c.secondary.trim()
+                val next = c.secondaryLine.trim()
+                listOfNotNull(
+                    dest.takeIf { it.isNotEmpty() }?.let { "前往 $it" },
+                    next.takeIf { it.isNotEmpty() },
+                ).joinToString(" · ").ifEmpty { c.lockTitle }
+            }
+            else -> fallbackContent.ifEmpty { lineRow }
+        }
+    }
+
+    private fun findNextTransitShortLine(trip: AmapTransitCard.Trip): String {
+        val idx = trip.currentIndex()
+        if (idx < 0) return ""
+        val next = trip.navi.drop(idx + 1).firstOrNull { TransitCodes.isBusOrSubway(it.type) } ?: return ""
+        return AmapTransitCard.compactHeaderChip(next.lineName, next.type)
+    }
+
+    private fun resolveBaseSpecialTitle(trip: AmapTransitCard.Trip, c: AmapTransitCard.Card): String = when (c.kind) {
+        AmapTransitCard.Card.KIND_WAITING -> {
+            val lineName = c.waiting?.firstOrNull()?.name?.takeIf { it.isNotEmpty() }
+                ?: trip.current?.lineName?.takeIf { it.isNotEmpty() }
+                ?: c.line
+            AmapTransitCard.compactHeaderChip(lineName, trip.current?.type ?: c.type)
+                .ifEmpty { c.leftLine.trim() }
+        }
+        AmapTransitCard.Card.KIND_TRANSFER -> findNextTransitShortLine(trip).ifEmpty { c.rightLine.trim() }
+        AmapTransitCard.Card.KIND_ARRIVAL -> c.leftLine.trim()
+        AmapTransitCard.Card.KIND_WALK, AmapTransitCard.Card.KIND_WALK_NAVI ->
+            if (trip.current?.type?.trim() == TransitCodes.BIKE) "骑行" else "步行"
+        else -> {
+            val lineName = c.line.takeIf { it.isNotEmpty() } ?: trip.current?.lineName.orEmpty()
+            AmapTransitCard.compactHeaderChip(lineName, trip.current?.type ?: c.type)
+        }
+    }
+
+    private fun buildRideProgressTitle(c: AmapTransitCard.Card): String {
+        val parts = ArrayList<String>(2)
+        if (c.kind == AmapTransitCard.Card.KIND_TRANSFER) {
+            parts += "即将到达换乘站"
+        } else if (c.remainStops > 0) {
+            parts += "余 ${c.remainStops} 站"
+        } else if (c.status == TransitCodes.ARRIVE_COMMON_STATION) {
+            parts += "正在停靠"
+        }
+        val arrival = c.arrivalClockText.trim()
+        if (arrival.isNotEmpty()) {
+            parts += "${arrival}到达"
+        } else if (c.etaTimeText.isNotEmpty()) {
+            parts += c.etaTimeText.trim()
+        }
+        return parts.joinToString(" · ").ifEmpty { "乘车行程进行中" }
+    }
+
+    private fun buildTemplate10HintTitle(c: AmapTransitCard.Card): String = when (c.kind) {
+        AmapTransitCard.Card.KIND_WAITING -> {
+            val wait = c.waiting?.firstOrNull()
+            val stopRaw = c.rightGray.trim()
+            val minRaw = wait?.realtime1?.trim().orEmpty().ifEmpty { c.rightWhite.trim() }
+            if (minRaw.contains("不在运营") || minRaw.contains("已过末班")) {
+                minRaw
+            } else {
+                val stopText = formatCompactStops(stopRaw)
+                val minText = formatCompactMinutes(minRaw).takeIf { it != "候车中" }.orEmpty()
+                val primaryMeta = listOf(stopText, minText).filter { it.isNotEmpty() }.distinct()
+                if (primaryMeta.isNotEmpty()) {
+                    primaryMeta.joinToString(" · ")
+                } else {
+                    wait?.realtime2?.trim()
+                        ?.takeIf { it.isNotEmpty() && !it.contains("详情关注站台信息") }
+                        ?: c.lockSubtitle.trim().ifEmpty { "正在候车 · ${c.primary}" }
+                }
+            }
+        }
+        AmapTransitCard.Card.KIND_ARRIVAL -> {
+            val exit = c.secondaryLine.trim()
+            if (exit.isNotEmpty()) "${exit}出站" else c.lockSubtitle.trim().ifEmpty { "已到站" }
+        }
+        AmapTransitCard.Card.KIND_WALK -> {
+            c.lockSubtitle.trim().ifEmpty { "请沿导航路线前往" }
+        }
+        AmapTransitCard.Card.KIND_WALK_NAVI -> {
+            c.progressFrom.trim()
+                .takeIf { it.isNotEmpty() && it != "当前位置" }
+                ?: c.lockSubtitle.trim().ifEmpty { "正在步行导航" }
+        }
+        else -> c.lockSubtitle.trim().ifEmpty { c.secondary.trim() }.ifEmpty { c.primary }
+    }
+
+    private fun formatCompactStops(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val num = STOPS_RE.find(raw)?.groupValues?.getOrNull(1)
+        return when {
+            num != null -> "距 $num 站"
+            raw == "进站" -> "即将进站"
+            else -> raw
+        }
+    }
+
+    private fun formatCompactMinutes(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val num = MINS_RE.find(raw)?.groupValues?.getOrNull(1)
+        return when {
+            num != null -> "约 $num 分钟"
+            raw == "进站中" || raw == "已进站" -> raw
+            else -> raw
+        }
+    }
+
+    /**
+     * 让 `multiProgressInfo.progress` 贴合 HyperOS 3 SystemUI 对 `points` 节点的实际落点，
+     * 避免出现蓝色实线滞后于高亮当前节点双环、中间留出灰底空轨的视觉割裂。
+     */
+    /**
+     * 解析乘车/换乘阶段下一程换乘线短码（如 `1` / `56路`）与线路色，供定制卡片及焦点胶囊共用。
+     */
+    internal fun resolveNextTransferBadge(trip: AmapTransitCard.Trip): Pair<String, Int>? {
+        val idx = trip.currentIndex()
+        if (idx < 0) return null
+        val next = trip.navi.drop(idx + 1).firstOrNull { TransitCodes.isBusOrSubway(it.type) } ?: return null
+        val short = AmapTransitCard.shortLineCode(next.lineName, next.type).removePrefix("地铁").trim()
+        if (short.isEmpty()) return null
+        return short to TransitCodes.parseColor(next.lineBg)
+    }
+
+    internal fun resolveRideProgressPercent(trip: AmapTransitCard.Trip, c: AmapTransitCard.Card, points: Int): Int {
+        val leg = trip.current
+        val totalStops = (leg?.via?.size ?: 0) + 1
+        val doneStops = (totalStops - (leg?.remain ?: totalStops)).coerceIn(0, totalStops)
+        val rawPercent = when {
+            c.kind == AmapTransitCard.Card.KIND_TRANSFER -> 100
+            trip.legPercent in 0.0..1.0 -> (trip.legPercent * 100).toInt()
+            else -> doneStops * 100 / totalStops.coerceAtLeast(1)
+        }
+        return alignProgressWithMultiNodes(
+            rawPercent = if (rawPercent in 1..4) 5 else rawPercent.coerceIn(0, 100),
+            points = points,
+        )
+    }
+
+    private fun alignProgressWithMultiNodes(rawPercent: Int, points: Int): Int {
+        if (points <= 0 || rawPercent <= 0 || rawPercent >= 100) return rawPercent
+        val clamped = rawPercent.coerceIn(5, 100)
+        val anchors = when (points) {
+            1 -> intArrayOf(50)
+            2 -> intArrayOf(30, 76)
+            3 -> intArrayOf(25, 68, 95)
+            else -> intArrayOf(20, 48, 74, 95)
+        }
+        val idx = ((clamped * anchors.size) / 100).coerceIn(0, anchors.lastIndex)
+        return maxOf(clamped, anchors[idx])
+    }
+
+    private fun resolveProgressColorHex(lineBg: Int): String {
+        if (lineBg == 0 || lineBg == TransitCodes.DEFAULT_COLOR_INT) return "#4A86FF"
+        return TransitCodes.toHex(lineBg)
     }
 
     fun describe(): String = buildString {

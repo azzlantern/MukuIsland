@@ -23,8 +23,8 @@ android {
         applicationId = "com.mukutobi233.island"
         minSdk = 35
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.5.0"
     }
 
     signingConfigs {

@@ -85,6 +85,7 @@ data class TransitConfig(
     val unifyWalkIsland: Boolean = true,
     val nfcAutoDismiss: Boolean = true,
     val subwayExitTimeoutSec: Int = 300,
+    val shizukuXmsfBypass: Boolean = true,
     val hideLauncherIcon: Boolean = false,
     val commuteLearnPlaceholder: Boolean = false,
     val verboseLog: Boolean = false,
@@ -104,6 +105,7 @@ data class TransitConfig(
         editor.putBoolean(PrefsSchema.KEY_UNIFY_WALK_ISLAND, unifyWalkIsland)
         editor.putBoolean(PrefsSchema.KEY_NFC_AUTO_DISMISS, nfcAutoDismiss)
         editor.putInt(PrefsSchema.KEY_SUBWAY_EXIT_TIMEOUT_SEC, subwayExitTimeoutSec.coerceIn(30, 600))
+        editor.putBoolean(PrefsSchema.KEY_SHIZUKU_XMSF_BYPASS, shizukuXmsfBypass)
         editor.putBoolean(PrefsSchema.KEY_HIDE_LAUNCHER_ICON, hideLauncherIcon)
         editor.putBoolean(PrefsSchema.KEY_COMMUTE_LEARN, commuteLearnPlaceholder)
         editor.putBoolean(PrefsSchema.KEY_VERBOSE_LOG, verboseLog)
@@ -128,6 +130,7 @@ object PrefsSchema {
     const val KEY_UNIFY_WALK_ISLAND = "unify_walk_island"
     const val KEY_NFC_AUTO_DISMISS = "nfc_auto_dismiss"
     const val KEY_SUBWAY_EXIT_TIMEOUT_SEC = "subway_exit_timeout_sec"
+    const val KEY_SHIZUKU_XMSF_BYPASS = "shizuku_xmsf_bypass"
     const val KEY_HIDE_LAUNCHER_ICON = "hide_launcher_icon"
     const val KEY_COMMUTE_LEARN = "commute_learn"
     const val KEY_VERBOSE_LOG = "verbose_log"
@@ -153,6 +156,7 @@ object PrefsSchema {
         unifyWalkIsland = prefs.getBoolean(KEY_UNIFY_WALK_ISLAND, true),
         nfcAutoDismiss = prefs.getBoolean(KEY_NFC_AUTO_DISMISS, true),
         subwayExitTimeoutSec = prefs.getInt(KEY_SUBWAY_EXIT_TIMEOUT_SEC, 300).coerceIn(30, 600),
+        shizukuXmsfBypass = prefs.getBoolean(KEY_SHIZUKU_XMSF_BYPASS, true),
         hideLauncherIcon = prefs.getBoolean(KEY_HIDE_LAUNCHER_ICON, false),
         commuteLearnPlaceholder = prefs.getBoolean(KEY_COMMUTE_LEARN, false),
         verboseLog = prefs.getBoolean(KEY_VERBOSE_LOG, false),

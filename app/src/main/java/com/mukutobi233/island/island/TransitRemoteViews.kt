@@ -2,7 +2,6 @@ package com.mukutobi233.island.island
 
 import android.app.PendingIntent
 import android.content.Context
-import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -41,9 +40,8 @@ internal object TransitRemoteViews {
         val day = buildOne(ctx, trip, card, cfg, turnIcon, landmarkRaw, cardTap, walkTap, qrTap, night = false, aod = false)
         val night = buildOne(ctx, trip, card, cfg, turnIcon, landmarkRaw, cardTap, walkTap, qrTap, night = true, aod = false)
         val aod = buildOne(ctx, trip, card, cfg, turnIcon, landmarkRaw, cardTap, walkTap, qrTap, night = true, aod = true)
-        val isSystemNight = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return Variants(day = day, night = night, fullAod = aod, expand = if (isSystemNight) night else day)
+        // 桌面点开超级岛胶囊弹出的浮窗在 HyperOS 上始终为深色毛玻璃底，固定下发夜间高对比度白字版本
+        return Variants(day = day, night = night, fullAod = aod, expand = night)
     }
 
     data class Variants(
@@ -162,10 +160,18 @@ internal object TransitRemoteViews {
             walkNavi -> c.primary.ifEmpty { c.secondary }
             else -> c.primary.ifEmpty { c.lockTitle }
         }
+        val nextTransfer = if (c.kind == AmapTransitCard.Card.KIND_RIDING && !TransitIslandManager.isFinalTransitLeg(trip)) {
+            TransitIslandManager.resolveNextTransferBadge(trip)
+        } else {
+            null
+        }
         val rawBadgeText = when {
             !cfg.showExitBadge -> ""
             c.kind == AmapTransitCard.Card.KIND_ARRIVAL && trip.exitName.isNotBlank() -> trip.exitName.trim()
             c.kind == AmapTransitCard.Card.KIND_TRANSFER && c.rightLine.isNotEmpty() -> "换 ${c.rightLine}"
+            c.kind == AmapTransitCard.Card.KIND_RIDING &&
+                nextTransfer != null &&
+                c.remainStops in 1..maxOf(2, cfg.nearStopHighlight) -> "换 ${nextTransfer.first}"
             c.kind == AmapTransitCard.Card.KIND_RIDING &&
                 trip.exitName.isNotBlank() &&
                 c.remainStops in 1..2 &&
@@ -217,7 +223,11 @@ internal object TransitRemoteViews {
         }
 
         if (rightBadgeText.isNotEmpty()) {
-            val badgeBg = if (c.kind == AmapTransitCard.Card.KIND_TRANSFER) c.rightLineColor else c.lineBg
+            val badgeBg = when {
+                c.kind == AmapTransitCard.Card.KIND_TRANSFER -> c.rightLineColor.takeIf { it != 0 } ?: c.lineBg
+                nextTransfer != null && rightBadgeText.startsWith("换 ") -> nextTransfer.second.takeIf { it != 0 } ?: c.lineBg
+                else -> c.lineBg
+            }
             rv.setImageViewIcon(
                 R.id.ns_right_badge,
                 Icon.createWithBitmap(TransitDrawables.focalBadge(rightBadgeText, badgeBg, dp)),
@@ -242,8 +252,10 @@ internal object TransitRemoteViews {
                     isNearHighlight = false,
                     darkSurface = forceDarkSurface,
                     dp = dp,
+                    lineColor = 0xFF34D399.toInt(),
                 )
                 rv.setImageViewIcon(R.id.ns_progress_bar, Icon.createWithBitmap(track))
+                rv.setViewVisibility(R.id.ns_progress_labels, View.VISIBLE)
                 rv.setTextViewText(R.id.ns_node_1, c.progressFrom)
                 rv.setTextColor(R.id.ns_node_1, secondaryColor)
                 rv.setViewVisibility(R.id.ns_node_1, View.VISIBLE)
@@ -261,38 +273,27 @@ internal object TransitRemoteViews {
                     isNearHighlight = false,
                     darkSurface = forceDarkSurface,
                     dp = dp,
+                    lineColor = c.lineBg,
                 )
                 rv.setImageViewIcon(R.id.ns_progress_bar, Icon.createWithBitmap(track))
+                rv.setViewVisibility(R.id.ns_progress_labels, View.VISIBLE)
                 bindStationNodes(rv, stations, primaryColor, secondaryColor, activeIdx = 1, hideMiddleLabel = true, dp = dp)
             } else if (stations != null) {
                 val count = stations.size.coerceIn(1, 3)
-                val activeIdx = when {
-                    count <= 2 && c.status == TransitCodes.NEXT_DESTINATION -> if (c.atStation) 1 else 0
-                    count == 2 -> if (c.atStation) 1 else 0
-                    c.kind == AmapTransitCard.Card.KIND_TRANSFER -> 1
-                    else -> 1
-                }
-                val between = !c.atStation && count == 3 && c.status == TransitCodes.NEXT_STATION
-                // 公交乘车只展示左右 2 个站名以防撞字，上方圆点严格 1 对 1 同步收为 2 点
-                val hideMiddle = !c.isSubway && count >= 3
-                val trackNodeCount = if (hideMiddle) 2 else count
-                val trackActiveIdx = if (hideMiddle) if (activeIdx >= 2) 1 else 0 else activeIdx
-                val trackFillRatio = if (hideMiddle && activeIdx == 1) {
-                    if (between) 0.40f else 0.55f
-                } else {
-                    -1f
-                }
+                val ridePercent = TransitIslandManager.resolveRideProgressPercent(trip, c, count)
                 val track = TransitDrawables.progressTrackGraphic(
-                    nodeCount = trackNodeCount,
-                    activeNodeIdx = trackActiveIdx,
-                    betweenNodes = !hideMiddle && between,
-                    fillRatio = trackFillRatio,
+                    nodeCount = count,
+                    activeNodeIdx = if (c.kind == AmapTransitCard.Card.KIND_TRANSFER) (count - 1) else 1,
+                    betweenNodes = false,
+                    fillRatio = ridePercent / 100f,
                     isNearHighlight = nearHighlight,
                     darkSurface = forceDarkSurface,
                     dp = dp,
+                    lineColor = c.lineBg,
                 )
                 rv.setImageViewIcon(R.id.ns_progress_bar, Icon.createWithBitmap(track))
-                bindStationNodes(rv, stations, primaryColor, secondaryColor, activeIdx, hideMiddleLabel = hideMiddle, dp = dp)
+                // 乘车/换乘采用原生模版 20 同款纯净分段轨道，隐藏三栏站名避免与动态游标错位
+                rv.setViewVisibility(R.id.ns_progress_labels, View.GONE)
             }
         } else {
             rv.setViewVisibility(R.id.ns_progress_group, View.GONE)

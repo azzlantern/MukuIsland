@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="#FFFFFF"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 顶部超级岛胶囊剪影（镂空左侧圆标点以保留识别度） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6.3,5h11.4a2.8,2.8 0 0,1 0,5.6h-11.4a2.8,2.8 0 0,1 0,-5.6zM5.6,7.8a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0" />
+
+    <!-- 下方极简站点轨道与大小节点圆点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5,15.6h14a1,1 0 0,1 0,2h-14a1,1 0 0,1 0,-2zM3.1,16.6a1.7,1.7 0 1,0 3.4,0a1.7,1.7 0 1,0 -3.4,0M10.9,16.6a2.9,2.9 0 1,0 5.8,0a2.9,2.9 0 1,0 -5.8,0M17.5,16.6a1.7,1.7 0 1,0 3.4,0a1.7,1.7 0 1,0 -3.4,0" />
+</vector>

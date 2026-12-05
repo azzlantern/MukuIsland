@@ -82,7 +82,7 @@ private val PREVIEW_STAGES = listOf(
         headerLine = "往南湖汽车站",
         headerEta = "3分钟",
         primary = "芙蓉桥",
-        secondary = "距2站 · 下班 距5站 8分钟",
+        secondary = "距2站 · 下趟 距5站 8分钟",
         rightBadge = "",
         nodes = listOf("来车·距2站", "芙蓉桥"),
         activeNode = 1,
@@ -106,7 +106,8 @@ private val PREVIEW_STAGES = listOf(
         nodes = listOf("阜成门", "复兴门·换", "西单"),
         activeNode = 1,
         remainStops = 1,
-        betweenNodes = true,
+        betweenNodes = false,
+        trackFillRatio = 0.68f,
         transferBadgeNodeIdx = 1,
         transferBadgeText = "1",
         transferBadgeColor = Color(0xFFA4343A),
@@ -142,7 +143,7 @@ private val PREVIEW_STAGES = listOf(
         headerLine = "天安门东",
         headerEta = "已到站",
         primary = "天安门东",
-        secondary = "碰 NFC 刷卡出站后将自动秒消",
+        secondary = "请从 B口 出站 · 碰 NFC 刷卡后自动秒消",
         rightBadge = "B口",
         nodes = emptyList(),
         activeNode = 0,
@@ -336,7 +337,7 @@ fun IslandPreviewCard(
                         ),
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        val base = Color(0x38FFFFFF)
+                        val base = if (cardDark) Color(0x38FFFFFF) else Color(0x280F172A)
                         drawRect(base, topLeft = Offset(size.width * 0.45f, size.height * 0.45f), size = androidx.compose.ui.geometry.Size(18f, size.height * 0.5f))
                         drawRect(base, topLeft = Offset(size.width * 0.62f, size.height * 0.22f), size = androidx.compose.ui.geometry.Size(26f, size.height * 0.72f))
                         drawRect(base, topLeft = Offset(size.width * 0.82f, size.height * 0.35f), size = androidx.compose.ui.geometry.Size(20f, size.height * 0.60f))
@@ -426,10 +427,15 @@ fun IslandPreviewCard(
                     }
                     if (showBadgePreview) {
                         Spacer(Modifier.width(10.dp))
+                        val badgeBg = if (stage.rightBadge.startsWith("换 ") && stage.transferBadgeColor != Color.Transparent) {
+                            stage.transferBadgeColor
+                        } else {
+                            stage.lineColor
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(stage.lineColor)
+                                .background(badgeBg)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text(stage.rightBadge, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -449,6 +455,7 @@ fun IslandPreviewCard(
                             isNearHighlight = nearHighlight,
                             darkSurface = cardDark,
                             dp = density,
+                            lineColor = stage.lineColor.toArgb(),
                         ).asImageBitmap()
                     }
                     Image(
@@ -457,51 +464,30 @@ fun IslandPreviewCard(
                         contentScale = ContentScale.FillBounds,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(16.dp),
+                            .height(18.dp),
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stage.nodes[0],
-                            fontSize = 11.sp,
-                            color = secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (stage.nodes.size >= 3) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    stage.nodes[1],
-                                    fontSize = 11.sp,
-                                    color = primaryText,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (stage.transferBadgeNodeIdx == 1 && stage.transferBadgeText.isNotEmpty()) {
-                                    Spacer(Modifier.width(3.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(stage.transferBadgeColor)
-                                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                                    ) {
-                                        Text(stage.transferBadgeText, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    }
-                                }
-                            }
+                    if (stage.nodes.size == 2) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stage.nodes[0],
+                                fontSize = 11.sp,
+                                color = secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                stage.nodes.last(),
+                                fontSize = 11.sp,
+                                color = primaryText,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            )
                         }
-                        Text(
-                            stage.nodes.last(),
-                            fontSize = 11.sp,
-                            color = if (stage.nodes.size == 2) primaryText else secondaryText,
-                            fontWeight = if (stage.nodes.size == 2) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                        )
                     }
                 }
 
@@ -527,7 +513,7 @@ fun IslandPreviewCard(
         if (effectiveStandardTemplate && downgradeNotice.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "当前为官方标准焦点模板模式，实际卡片由系统托管样式呈现",
+                text = "当前使用系统标准样式呈现",
                 fontSize = 11.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

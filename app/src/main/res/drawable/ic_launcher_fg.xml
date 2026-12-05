@@ -1,31 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 顶部“超级岛”药丸轮廓 -->
+
+    <!-- 上方纯白超级岛胶囊柔和悬浮投影 -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M31,32h46a8,8 0 0,1 0,16h-46a8,8 0 0,1 0,-16z" />
-    <!-- 岛内轨道与双站点节点 -->
+        android:fillColor="#09257A"
+        android:fillAlpha="0.22"
+        android:pathData="M39.25,32.5h29.5a8.25,8.25 0 0,1 0,16.5h-29.5a8.25,8.25 0 0,1 0,-16.5z" />
+
+    <!-- 上方标志性纯白「超级岛胶囊」（46 x 16.5） -->
+    <path android:pathData="M39.25,30.5h29.5a8.25,8.25 0 0,1 0,16.5h-29.5a8.25,8.25 0 0,1 0,-16.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="47"
+                android:startX="54"
+                android:startY="30.5"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#EEF5FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 胶囊左侧澎湃蓝圆形线路徽标 -->
+    <path android:pathData="M35.8,38.75a4.2,4.2 0 1,0 8.4,0a4.2,4.2 0 1,0 -8.4,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="44.2"
+                android:endY="42.95"
+                android:startX="35.8"
+                android:startY="34.55"
+                android:type="linear">
+                <item android:color="#29B6FF" android:offset="0.0" />
+                <item android:color="#155EEF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 胶囊右侧短站名极简摘要微条 -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M39,40a3,3 0 1,1 0,0.01z" />
+        android:fillColor="#4C9EFF"
+        android:fillAlpha="0.90"
+        android:pathData="M56.4,36.85h11.7a1.9,1.9 0 0,1 0,3.8h-11.7a1.9,1.9 0 0,1 0,-3.8z" />
+
+    <!-- 下方半透磨砂白玻璃底托投影 -->
+    <path
+        android:fillColor="#09257A"
+        android:fillAlpha="0.20"
+        android:pathData="M37.25,56.2h33.5a11.25,11.25 0 0,1 0,22.5h-33.5a11.25,11.25 0 0,1 0,-22.5z" />
+
+    <!-- 下方高通透半透白磨砂玻璃托盘（56 x 22.5，加厚填充与高光描边） -->
+    <path
+        android:pathData="M37.25,54h33.5a11.25,11.25 0 0,1 0,22.5h-33.5a11.25,11.25 0 0,1 0,-22.5z"
+        android:strokeWidth="1.2"
+        android:strokeAlpha="0.68"
+        android:strokeColor="#FFFFFF">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="76.5"
+                android:startX="54"
+                android:startY="54"
+                android:type="linear">
+                <item android:color="#78FFFFFF" android:offset="0.0" />
+                <item android:color="#42FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 极简纯白/半透白细胶囊轨道（粗 3.8dp）：半透明白底轨 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M45,39h18v2h-18z" />
+        android:fillAlpha="0.45"
+        android:pathData="M36.4,63.35h35.2a1.9,1.9 0 0,1 0,3.8h-35.2a1.9,1.9 0 0,1 0,-3.8z" />
+
+    <!-- 极简纯白已完成高光段 -->
     <path
-        android:fillColor="#FBBF24"
-        android:pathData="M69,40a3,3 0 1,1 0,0.01z" />
-    <!-- 下方圆角车厢剪影 -->
+        android:fillColor="#FFFFFF"
+        android:pathData="M36.4,63.35h20.2a1.9,1.9 0 0,1 0,3.8h-20.2a1.9,1.9 0 0,1 0,-3.8z" />
+
+    <!-- 左端站点小圆点（半径 3.1，确保缩略清晰可见） -->
     <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M34,54h40a6,6 0 0,1 6,6v12a6,6 0 0,1 -6,6h-40a6,6 0 0,1 -6,-6v-12a6,6 0 0,1 6,-6z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M33.4,65.25a3.1,3.1 0 1,0 6.2,0a3.1,3.1 0 1,0 -6.2,0" />
+
+    <!-- 右端终点小圆点（半径 3.1） -->
     <path
-        android:fillColor="#0284C7"
-        android:pathData="M35,58h17v8h-17zM56,58h17v8h-17z" />
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.92"
+        android:pathData="M68.4,65.25a3.1,3.1 0 1,0 6.2,0a3.1,3.1 0 1,0 -6.2,0" />
+
+    <!-- 当前位置发光指示圆点：柔和白光晕 -->
+    <path android:pathData="M50.1,65.25a8.4,8.4 0 1,0 16.8,0a8.4,8.4 0 1,0 -16.8,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="58.5"
+                android:centerY="65.25"
+                android:gradientRadius="8.4"
+                android:type="radial">
+                <item android:color="#85FFFFFF" android:offset="0.0" />
+                <item android:color="#38FFFFFF" android:offset="0.55" />
+                <item android:color="#00FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 当前位置发光指示圆点：内核高亮纯白圆点（半径 4.6） -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M34,71h40v2.5h-40z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M53.9,65.25a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
 </vector>

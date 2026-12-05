@@ -148,7 +148,7 @@ class AmapTransitCardTest {
         assertEquals("2站", card.rightGray)
         val wait = card.waiting!!.first()
         assertEquals("3分钟", wait.realtime1)
-        assertEquals("距2站 · 下班 距5站 8分钟", wait.realtime2)
+        assertEquals("距2站 · 下趟 距5站 8分钟", wait.realtime2)
         assertEquals(2, card.stations?.size)
         assertEquals("来车·距2站", card.stations!![0].name)
         assertEquals("芙蓉桥", card.stations!![1].name)
