@@ -114,6 +114,24 @@ internal object TransitDrawables {
         val u = size * 0.48f
         val ox = (size - u) / 2f
         val oy = (size - u) / 2f
+        drawQrGlyph(c, ox, oy, u, fg)
+        return b
+    }
+
+    /** 标准焦点通知按钮（miui.focus.actions）使用的透明底纯白乘车码图标。 */
+    fun qrActionIcon(dp: Float): Bitmap {
+        val size = (24f * dp).roundToInt().coerceAtLeast(24)
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val u = size * 0.72f
+        val ox = (size - u) / 2f
+        val oy = (size - u) / 2f
+        drawQrGlyph(c, ox, oy, u, Color.WHITE)
+        return b
+    }
+
+    private fun drawQrGlyph(c: Canvas, ox: Float, oy: Float, u: Float, fg: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val box = u * 0.40f
         val stroke = (u * 0.13f).coerceAtLeast(1.6f)
 
@@ -135,14 +153,13 @@ internal object TransitDrawables {
         c.drawRect(ox + u - d, oy + u - d, ox + u, oy + u, p)
         c.drawRect(rx + box * 0.52f, ry, ox + u, ry + d, p)
         c.drawRect(rx, ry + box * 0.52f, rx + d, ox + u, p)
-        return b
     }
 
     /**
-     * 深色通透玻璃右半区微暗柔和护眼托底：
-     * 采用「先画纯圆角掩码 -> SRC_IN 合成内容」并严格四边全归零渐隐，从数学上杜绝右上角圆角外任何 1px 暗底溢出。
+     * 通透玻璃右半区护眼托底（深色底柔和暗角 / 日间浅底柔和雾白柔光）：
+     * 采用「先画纯圆角掩码 -> SRC_IN 合成内容」并严格四边全归零渐隐，从数学上杜绝右上角圆角外任何 1px 溢出。
      */
-    fun rightEdgeScrim(dp: Float): Bitmap {
+    fun rightEdgeScrim(dp: Float, darkSurface: Boolean = true): Bitmap {
         val w = (220f * dp).roundToInt().coerceAtLeast(120)
         val h = (98f * dp).roundToInt().coerceAtLeast(60)
         val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -150,10 +167,15 @@ internal object TransitDrawables {
         val dst = RectF(0f, 0f, w.toFloat(), h.toFloat())
         val layer = rc.saveLayer(dst, null)
 
+        val colors = if (darkSurface) {
+            intArrayOf(0x00090B10, 0x42090B10, 0x4A090B10, 0x00090B10)
+        } else {
+            intArrayOf(0x00F8FAFC, 0x38F8FAFC, 0x44F8FAFC, 0x00F8FAFC)
+        }
         val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, w.toFloat(), 0f,
-                intArrayOf(0x00090B10, 0x36090B10, 0x3A090B10, 0x00090B10),
+                colors,
                 floatArrayOf(0f, 0.45f, 0.82f, 1f),
                 Shader.TileMode.CLAMP,
             )

@@ -34,6 +34,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurDefaults
@@ -51,6 +52,8 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun GlassPageScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
+    extraBottomPadding: Dp = 0.dp,
+    includeBottomInsets: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
@@ -64,48 +67,25 @@ fun GlassPageScaffold(
         }
     } else null
 
+    val sides = if (includeBottomInsets) {
+        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+    } else {
+        WindowInsetsSides.Horizontal
+    }
     val insets = WindowInsets.systemBars
         .add(WindowInsets.displayCutout)
         .add(WindowInsets.captionBar)
-        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        .only(sides)
 
     Scaffold(
         topBar = {
-            Box {
-                if (backdrop != null) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .progressiveTextureBlur(
-                                backdrop = backdrop,
-                                shape = RectangleShape,
-                                gradient = ProgressiveBlur.Top.copy(curve = 8f),
-                                blurRadius = 15f,
-                                colors = BlurDefaults.blurColors(
-                                    blendColors = listOf(BlendColorEntry(color = surfaceColor.copy(alpha = 0.35f))),
-                                ),
-                            ),
-                    )
-                }
-                TopAppBar(
-                    title = title,
-                    color = if (backdrop != null) Color.Transparent else surfaceColor,
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        if (onBack != null) {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    modifier = Modifier.size(22.dp),
-                                    painter = painterResource(R.drawable.ic_back),
-                                    contentDescription = "返回",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                )
-                            }
-                        }
-                    },
-                    actions = actions,
-                )
-            }
+            GlassTopBar(
+                title = title,
+                backdrop = backdrop,
+                scrollBehavior = scrollBehavior,
+                onBack = onBack,
+                actions = actions,
+            )
         },
         contentWindowInsets = insets,
     ) { innerPadding ->
@@ -123,11 +103,57 @@ fun GlassPageScaffold(
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 6.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                    bottom = innerPadding.calculateBottomPadding() + extraBottomPadding + 24.dp,
                 ),
                 content = content,
             )
         }
+    }
+}
+
+@Composable
+fun GlassTopBar(
+    title: String,
+    backdrop: LayerBackdrop?,
+    scrollBehavior: ScrollBehavior,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    Box {
+        if (backdrop != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .progressiveTextureBlur(
+                        backdrop = backdrop,
+                        shape = RectangleShape,
+                        gradient = ProgressiveBlur.Top.copy(curve = 2.5f),
+                        blurRadius = 28f,
+                        colors = BlurDefaults.blurColors(
+                            blendColors = listOf(BlendColorEntry(color = surfaceColor.copy(alpha = 0.84f))),
+                        ),
+                    ),
+            )
+        }
+        TopAppBar(
+            title = title,
+            color = if (backdrop != null) Color.Transparent else surfaceColor,
+            scrollBehavior = scrollBehavior,
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            modifier = Modifier.size(22.dp),
+                            painter = painterResource(R.drawable.ic_back),
+                            contentDescription = "返回",
+                            tint = MiuixTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+            },
+            actions = actions,
+        )
     }
 }
 

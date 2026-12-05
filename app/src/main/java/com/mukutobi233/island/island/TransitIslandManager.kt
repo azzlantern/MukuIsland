@@ -19,12 +19,16 @@ import com.mukutobi233.island.amap.AmapTransitShare
 import com.mukutobi233.island.amap.TransitCodes
 import com.mukutobi233.island.prefs.CapsuleDensity
 import com.mukutobi233.island.prefs.CardRenderMode
+import com.mukutobi233.island.prefs.EngineMode
 import com.mukutobi233.island.prefs.QrTarget
 import com.mukutobi233.island.prefs.TransitConfig
+import com.mukutobi233.island.sysui.FocusPermissionHelper
+import com.mukutobi233.island.ui.LsposedBridge
 import com.mukutobi233.island.xposed.IpcContract
 import com.mukutobi233.island.xposed.Xp
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /**
  * 统一发布高德超级岛焦点通知（`ID = 1239`），负责：
@@ -51,6 +55,7 @@ internal object TransitIslandManager {
 
     private const val EXTRA_WALK = "mukuisland_transit_walk"
     private const val ACTION_WALK_KEY = "miui.focus.action_mi_walk"
+    private const val ACTION_QR_KEY = "miui.focus.action_qr"
 
     private val FLOAT_AT = setOf(
         TransitCodes.ARRIVE_TRANSFER_STATION,
@@ -244,6 +249,10 @@ internal object TransitIslandManager {
             else -> Icon.createWithBitmap(badgeBmp)
         }
 
+        val busWaitPercent = if (c.kind == AmapTransitCard.Card.KIND_WAITING && !c.isSubway) {
+            resolveBusWaitProgressPercent(c)
+        } else -1
+
         val pics = Bundle().apply {
             putParcelable(PIC_MAIN, mainIcon)
             putParcelable(AMAP_TURN_LARGE, mainIcon)
@@ -266,7 +275,7 @@ internal object TransitIslandManager {
                     Icon.createWithBitmap(TransitDrawables.capsuleChip(c.rightLine, c.rightLineColor, dp)),
                 )
             }
-            if (c.stations != null) {
+            if (c.stations != null || busWaitPercent >= 0) {
                 putParcelable(PIC_VEHICLE, Icon.createWithBitmap(TransitDrawables.templateVehicle(c.isSubway, c.lineBg, dp)))
                 putParcelable(PIC_PIN, Icon.createWithBitmap(TransitDrawables.templatePin(c.lineBg, dp)))
                 putParcelable(PIC_FLAG, Icon.createWithBitmap(TransitDrawables.templateFlag(dp)))
@@ -305,11 +314,25 @@ internal object TransitIslandManager {
             )
         } else null
 
-        val param = buildFocusParam(trip, c, cfg, title, content, lineRow, isMilestoneChange, shouldFloat)
+        val showWalkAction = c.button.isNotEmpty() && cfg.showWalkButton && walkTap != null
+        val showQrAction = !showWalkAction && cfg.showQrShortcut && qrTap != null && isQrShortcutEligible(trip, c)
+
+        val param = buildFocusParamJson(
+            trip = trip,
+            c = c,
+            cfg = cfg,
+            title = title,
+            content = content,
+            lineRow = lineRow,
+            milestone = isMilestoneChange,
+            shouldFloat = shouldFloat,
+            includeWalkAction = showWalkAction,
+            includeQrAction = showQrAction,
+        )
         val extras = Bundle().apply {
             putBundle("miui.focus.pics", pics)
             putString("miui.focus.param", JSONObject().put("param_v2", param).toString())
-            if (walkTap != null) {
+            if (showWalkAction) {
                 putBundle(
                     "miui.focus.actions",
                     Bundle().apply {
@@ -319,12 +342,29 @@ internal object TransitIslandManager {
                         )
                     },
                 )
+            } else if (showQrAction) {
+                putBundle(
+                    "miui.focus.actions",
+                    Bundle().apply {
+                        putParcelable(
+                            ACTION_QR_KEY,
+                            Notification.Action.Builder(
+                                Icon.createWithBitmap(TransitDrawables.qrActionIcon(dp)),
+                                "乘车码",
+                                qrTap,
+                            ).build(),
+                        )
+                    },
+                )
             }
         }
 
-        // 若启用自定义 HyperOS 4 卡片布局：构造 4 套 RemoteViews 并附带未包裹的 miui.focus.param.custom
+        val effectiveMode = resolveEffectiveRenderMode(cfg.cardRenderMode, isCustomCardAllowed(ctx, cfg))
+
+        // 仅当使用 HyperOS 4 定制卡片且 LSPosed/SystemUI Hook 已放行时，才加载地标与写入 4 套 RemoteViews；
+        // 免 Root 模式下自动降级，只下发纯净的 miui.focus.param（param_v2），避免系统拒显。
         var landmarkBmp: Bitmap? = null
-        if (cfg.landmarkEnabled) {
+        if (effectiveMode == CardRenderMode.CUSTOM_HYPER && cfg.landmarkEnabled) {
             val pick = LandmarkCatalog.pickFor(trip, c, System.currentTimeMillis())
             landmarkBmp = LandmarkCache.getOrFetch(ctx, pick, onLandmarkReady)
         }
@@ -342,7 +382,7 @@ internal object TransitIslandManager {
             .addExtras(extras)
             .build()
 
-        if (cfg.cardRenderMode == CardRenderMode.CUSTOM_HYPER) {
+        if (effectiveMode == CardRenderMode.CUSTOM_HYPER) {
             runCatching {
                 TransitRemoteViews.buildVariants(
                     ctx = ctx,
@@ -407,7 +447,76 @@ internal object TransitIslandManager {
         else -> 30 * 60_000L
     }
 
-    private fun buildFocusParam(
+    internal fun resolveEffectiveRenderMode(
+        configured: CardRenderMode,
+        customHookActive: Boolean,
+    ): CardRenderMode = if (configured == CardRenderMode.CUSTOM_HYPER && customHookActive) {
+        CardRenderMode.CUSTOM_HYPER
+    } else {
+        CardRenderMode.SYSTEM_TEMPLATE
+    }
+
+    fun isCustomCardAllowed(ctx: Context, cfg: TransitConfig): Boolean {
+        if (cfg.cardRenderMode != CardRenderMode.CUSTOM_HYPER) return false
+        if (cfg.engineMode == EngineMode.NOTIFICATION_ONLY) return false
+        val canCustom = FocusPermissionHelper.canCustomFocus(ctx)
+        if (Xp.isAttached()) {
+            // 运行在 LSPosed 宿主进程内：仅当 SystemUI 明确返回未放行时降级
+            return canCustom != false
+        }
+        return canCustom == true || LsposedBridge.isSystemUiFocusHookActive()
+    }
+
+    internal fun isFinalTransitLeg(trip: AmapTransitCard.Trip): Boolean {
+        val idx = trip.currentIndex()
+        if (idx < 0) return true
+        return (idx + 1 until trip.navi.size).none { TransitCodes.isBusOrSubway(trip.navi[it].type) }
+    }
+
+    internal fun isQrShortcutEligible(trip: AmapTransitCard.Trip, c: AmapTransitCard.Card): Boolean =
+        c.kind == AmapTransitCard.Card.KIND_WAITING ||
+            c.kind == AmapTransitCard.Card.KIND_ARRIVAL ||
+            (c.kind == AmapTransitCard.Card.KIND_RIDING && c.status == TransitCodes.NEXT_DESTINATION && isFinalTransitLeg(trip))
+
+    internal fun resolveBusWaitProgressPercent(c: AmapTransitCard.Card): Int {
+        if (c.kind != AmapTransitCard.Card.KIND_WAITING || c.isSubway) return -1
+        if (c.waitBusRatio >= 0f) {
+            return (c.waitBusRatio * 100f).roundToInt().coerceIn(5, 95)
+        }
+        val wait = c.waiting?.firstOrNull()
+        val combined = listOfNotNull(
+            wait?.realtime1,
+            wait?.realtime2,
+            c.rightGray,
+            c.rightWhite,
+        ).joinToString(" ")
+        if (combined.contains("不在运营") || combined.contains("已过末班")) return -1
+        if (combined.contains("即将进站") || combined.contains("进站中") || combined.contains("已进站")) {
+            return 90
+        }
+        val stops = Regex("(\\d+)\\s*站").find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (stops != null) {
+            return when {
+                stops <= 1 -> 78
+                stops == 2 -> 60
+                stops in 3..4 -> 42
+                else -> 25
+            }
+        }
+        val mins = Regex("(\\d+)\\s*分钟").find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (mins != null) {
+            return when {
+                mins <= 1 -> 85
+                mins == 2 -> 75
+                mins in 3..4 -> 58
+                mins in 5..8 -> 40
+                else -> 22
+            }
+        }
+        return -1
+    }
+
+    internal fun buildFocusParamJson(
         trip: AmapTransitCard.Trip,
         c: AmapTransitCard.Card,
         cfg: TransitConfig,
@@ -416,6 +525,8 @@ internal object TransitIslandManager {
         lineRow: String,
         milestone: Boolean,
         shouldFloat: Boolean,
+        includeWalkAction: Boolean = c.button.isNotEmpty() && cfg.showWalkButton,
+        includeQrAction: Boolean = !includeWalkAction && cfg.showQrShortcut && isQrShortcutEligible(trip, c),
     ): JSONObject {
         val compact = cfg.capsuleDensity == CapsuleDensity.COMPACT
         val leftTitle = if (compact && c.leftLine.isNotEmpty()) "" else c.leftWhite
@@ -425,6 +536,11 @@ internal object TransitIslandManager {
             listOf(c.rightWhite, c.rightGray).filter { it.isNotEmpty() }.joinToString(" ")
         }
         val highlightNear = cfg.nearStopHighlight > 0 && c.remainStops in 1..cfg.nearStopHighlight
+        val business = if (c.kind == AmapTransitCard.Card.KIND_WALK || c.kind == AmapTransitCard.Card.KIND_WALK_NAVI) {
+            "navigation"
+        } else {
+            "transit"
+        }
 
         val island = JSONObject()
             .put("islandProperty", 1)
@@ -468,6 +584,7 @@ internal object TransitIslandManager {
         val o = JSONObject()
             .put("protocol", 1)
             .put("scene", "template_v2")
+            .put("business", business)
             .put("ticker", c.lockTitle)
             .put("tickerPic", PIC_MAIN)
             .put("aodTitle", c.lockTitle)
@@ -495,20 +612,38 @@ internal object TransitIslandManager {
             island.put("highlightColor", "#F59E0B")
         }
 
-        if (c.button.isNotEmpty() && cfg.showWalkButton) {
-            o.put(
-                "actions",
-                JSONArray().put(
-                    JSONObject()
-                        .put("action", ACTION_WALK_KEY)
-                        .put("actionTitle", c.button)
-                        .put("type", 2)
-                        .put("actionTitleColor", "#FFFFFF")
-                        .put("actionBgColor", "#1AFFFFFF"),
-                ),
-            )
+        // 动作按钮严格控制最多 1 项：步行期优先步行导航，候车/临近出站场景提供一键乘车码
+        when {
+            includeWalkAction && c.button.isNotEmpty() -> {
+                o.put(
+                    "actions",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("action", ACTION_WALK_KEY)
+                            .put("actionTitle", c.button)
+                            .put("type", 2)
+                            .put("actionTitleColor", "#FFFFFF")
+                            .put("actionBgColor", "#1AFFFFFF"),
+                    ),
+                )
+            }
+
+            includeQrAction -> {
+                o.put(
+                    "actions",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("action", ACTION_QR_KEY)
+                            .put("actionTitle", "乘车码")
+                            .put("type", 2)
+                            .put("actionTitleColor", "#FFFFFF")
+                            .put("actionBgColor", "#1AFFFFFF"),
+                    ),
+                )
+            }
         }
 
+        val busWaitPercent = resolveBusWaitProgressPercent(c)
         if (c.progress >= 0) {
             o.put(
                 "progressInfo",
@@ -517,6 +652,17 @@ internal object TransitIslandManager {
                     .put("colorProgress", "#4A86FF")
                     .put("colorProgressEnd", TransitCodes.toHex(TransitCodes.blendColor(0xFF4A86FF.toInt(), 0xFF000000.toInt(), 0.25f)))
                     .put("picForward", PIC_WALKER),
+            )
+        } else if (busWaitPercent >= 0) {
+            o.put(
+                "progressInfo",
+                JSONObject()
+                    .put("progress", busWaitPercent)
+                    .put("colorProgress", TransitCodes.toHex(c.lineBg))
+                    .put("colorProgressEnd", TransitCodes.toHex(TransitCodes.blendColor(c.lineBg, 0xFF000000.toInt(), 0.25f)))
+                    .put("picForward", PIC_VEHICLE)
+                    .put("picMiddle", PIC_PIN)
+                    .put("picEnd", PIC_FLAG),
             )
         } else if (c.stations != null && trip.current != null) {
             val leg = trip.current

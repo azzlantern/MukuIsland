@@ -7,6 +7,7 @@ activityCompose = "1.12.2"
 composeBom = "2026.02.00"
 miuix = "0.9.4"
 libxposed = "102.0.0"
+shizuku = "13.1.5"
 junit = "4.13.2"
 orgJson = "20231013"
 
@@ -27,6 +28,8 @@ miuix-squircle = { group = "top.yukonga.miuix.kmp", name = "miuix-squircle-andro
 
 libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "libxposed" }
 libxposed-service = { group = "io.github.libxposed", name = "service", version.ref = "libxposed" }
+shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }

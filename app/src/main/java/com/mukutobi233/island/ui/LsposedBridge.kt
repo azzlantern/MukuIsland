@@ -35,6 +35,12 @@ object LsposedBridge {
     @Volatile
     private var amapHookObserved = false
 
+    @Volatile
+    private var systemUiHookObserved = false
+
+    @Volatile
+    private var systemUiFocusHookObserved = false
+
     private val _service = MutableStateFlow<XposedService?>(null)
     val service: StateFlow<XposedService?> = _service.asStateFlow()
 
@@ -61,7 +67,13 @@ object LsposedBridge {
     }
 
     fun updateConfig(context: Context, transform: (TransitConfig) -> TransitConfig) {
-        val next = transform(_config.value)
+        val raw = transform(_config.value)
+        // 免 Root（未激活 LSPosed）下禁止隐藏桌面图标，防止用户误触失联
+        val next = if (raw.hideLauncherIcon && !isAnyLspActive()) {
+            raw.copy(hideLauncherIcon = false)
+        } else {
+            raw
+        }
         _config.value = next
         val app = context.applicationContext
         app.getSharedPreferences(PrefsSchema.LOCAL_PREFS, Context.MODE_PRIVATE).edit {
@@ -97,6 +109,10 @@ object LsposedBridge {
 
     fun isAmapHookKnownActive(): Boolean = _service.value != null || amapHookObserved
 
+    fun isAnyLspActive(): Boolean = _service.value != null || amapHookObserved || systemUiHookObserved
+
+    fun isSystemUiFocusHookActive(): Boolean = systemUiFocusHookObserved
+
     suspend fun queryAmap(context: Context, extraAction: ((Intent) -> Unit)? = null): String? {
         val reply = sendOrderedQuery(
             context = context,
@@ -109,14 +125,18 @@ object LsposedBridge {
         return reply
     }
 
-    suspend fun querySystemUi(context: Context, withTail: Boolean = false): String? =
-        sendOrderedQuery(
+    suspend fun querySystemUi(context: Context, withTail: Boolean = false): String? {
+        val reply = sendOrderedQuery(
             context = context,
             intent = Intent(IpcContract.ACTION_SYSUI_CMD)
                 .setPackage(IpcContract.PKG_SYSTEMUI)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("tail", withTail),
         )
+        systemUiHookObserved = reply != null
+        systemUiFocusHookObserved = reply?.contains("focusHook=true") == true
+        return reply
+    }
 
     private suspend fun sendOrderedQuery(context: Context, intent: Intent): String? =
         suspendCancellableCoroutine { cont ->

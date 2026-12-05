@@ -171,7 +171,11 @@ private val PREVIEW_STAGES = listOf(
 )
 
 @Composable
-fun IslandPreviewCard(config: TransitConfig) {
+fun IslandPreviewCard(
+    config: TransitConfig,
+    effectiveStandardTemplate: Boolean = false,
+    downgradeNotice: String? = null,
+) {
     var selected by remember { mutableIntStateOf(1) }
     val stage = PREVIEW_STAGES[selected]
 
@@ -189,6 +193,24 @@ fun IslandPreviewCard(config: TransitConfig) {
             .padding(14.dp),
     ) {
         // 状态切换胶囊条
+        if (!downgradeNotice.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (systemDark) Color(0x1FF59E0B) else Color(0x18D97706))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = downgradeNotice,
+                    fontSize = 11.sp,
+                    color = if (systemDark) Color(0xFFFCD34D) else Color(0xFFB45309),
+                    lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -378,7 +400,9 @@ fun IslandPreviewCard(config: TransitConfig) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (config.showQrShortcut && stage.showQrEligible) {
+                    val showQrPreview = config.showQrShortcut && stage.showQrEligible
+                    val showBadgePreview = !showQrPreview && config.showExitBadge && stage.rightBadge.isNotEmpty()
+                    if (showQrPreview) {
                         Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
@@ -400,7 +424,7 @@ fun IslandPreviewCard(config: TransitConfig) {
                             )
                         }
                     }
-                    if (config.showExitBadge && stage.rightBadge.isNotEmpty()) {
+                    if (showBadgePreview) {
                         Spacer(Modifier.width(10.dp))
                         Box(
                             modifier = Modifier
@@ -498,6 +522,15 @@ fun IslandPreviewCard(config: TransitConfig) {
                     }
                 }
             }
+        }
+
+        if (effectiveStandardTemplate && downgradeNotice.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "当前为官方标准焦点模板模式，实际卡片由系统托管样式呈现",
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }

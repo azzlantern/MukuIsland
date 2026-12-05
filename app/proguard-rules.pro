@@ -5,5 +5,9 @@
 -dontwarn io.github.libxposed.**
 -keep class io.github.libxposed.api.** { *; }
 
+# Shizuku 客户端与 Binder 代理
+-dontwarn rikka.shizuku.**
+-keep class rikka.shizuku.** { *; }
+
 -keepattributes Signature, *Annotation*
 -repackageclasses

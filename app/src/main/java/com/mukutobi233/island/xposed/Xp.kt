@@ -48,6 +48,8 @@ object Xp {
         initRemotePrefs(xposed)
     }
 
+    fun isAttached(): Boolean = api != null
+
     @Synchronized
     private fun initRemotePrefs(xposed: XposedInterface) {
         if (remotePrefs != null) return

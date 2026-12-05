@@ -2,6 +2,7 @@ package com.mukutobi233.island.island
 
 import android.app.PendingIntent
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -21,8 +22,8 @@ import com.mukutobi233.island.prefs.TransitConfig
 internal object TransitRemoteViews {
 
     // 纯透明底交给 HyperOS 原生实时流光玻璃绘制，仅 AOD 息屏保底用纯黑
-    private const val TEXT_DAY_PRIMARY = 0xFF0F172A.toInt()
-    private const val TEXT_DAY_SECONDARY = 0x990F172A.toInt()
+    private const val TEXT_DAY_PRIMARY = 0xFF0B1220.toInt()
+    private const val TEXT_DAY_SECONDARY = 0xBD0F172A.toInt()
     private const val TEXT_NIGHT_PRIMARY = 0xFFFFFFFF.toInt()
     private const val TEXT_NIGHT_SECONDARY = 0xB8FFFFFF.toInt()
 
@@ -40,7 +41,9 @@ internal object TransitRemoteViews {
         val day = buildOne(ctx, trip, card, cfg, turnIcon, landmarkRaw, cardTap, walkTap, qrTap, night = false, aod = false)
         val night = buildOne(ctx, trip, card, cfg, turnIcon, landmarkRaw, cardTap, walkTap, qrTap, night = true, aod = false)
         val aod = buildOne(ctx, trip, card, cfg, turnIcon, landmarkRaw, cardTap, walkTap, qrTap, night = true, aod = true)
-        return Variants(day = day, night = night, fullAod = aod, expand = night)
+        val isSystemNight = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        return Variants(day = day, night = night, fullAod = aod, expand = if (isSystemNight) night else day)
     }
 
     data class Variants(
@@ -73,8 +76,8 @@ internal object TransitRemoteViews {
         rv.setInt(R.id.ns_card_root, "setBackgroundColor", if (aod) Color.BLACK else Color.TRANSPARENT)
         rv.setOnClickPendingIntent(R.id.ns_card_root, cardTap)
 
-        if (forceDarkSurface && !aod) {
-            rv.setImageViewIcon(R.id.ns_right_scrim, Icon.createWithBitmap(TransitDrawables.rightEdgeScrim(dp)))
+        if (!aod) {
+            rv.setImageViewIcon(R.id.ns_right_scrim, Icon.createWithBitmap(TransitDrawables.rightEdgeScrim(dp, forceDarkSurface)))
             rv.setViewVisibility(R.id.ns_right_scrim, View.VISIBLE)
         } else {
             rv.setViewVisibility(R.id.ns_right_scrim, View.GONE)
@@ -159,27 +162,36 @@ internal object TransitRemoteViews {
             walkNavi -> c.primary.ifEmpty { c.secondary }
             else -> c.primary.ifEmpty { c.lockTitle }
         }
-        val rightBadgeText = when {
+        val rawBadgeText = when {
             !cfg.showExitBadge -> ""
             c.kind == AmapTransitCard.Card.KIND_ARRIVAL && trip.exitName.isNotBlank() -> trip.exitName.trim()
             c.kind == AmapTransitCard.Card.KIND_TRANSFER && c.rightLine.isNotEmpty() -> "换 ${c.rightLine}"
             c.kind == AmapTransitCard.Card.KIND_RIDING &&
                 trip.exitName.isNotBlank() &&
                 c.remainStops in 1..2 &&
-                isFinalTransitLeg(trip) -> trip.exitName.trim()
+                TransitIslandManager.isFinalTransitLeg(trip) -> trip.exitName.trim()
             else -> ""
         }
 
-        val secondaryText = when {
+        // 右侧焦点控件互斥：开启并命中「一键乘车码」时机时优先展现乘车码按钮，并将出口提示融入引导文本，防止并排挤压主标题
+        val showQr = cfg.showQrShortcut && !aod && qrTap != null && TransitIslandManager.isQrShortcutEligible(trip, c)
+        val rightBadgeText = if (showQr) "" else rawBadgeText
+
+        val baseSecondaryText = when {
             walk -> "${c.primary} → ${c.secondary}"
             walkNavi -> if (c.primary.isEmpty()) c.rightWhite else c.secondary
             c.waiting?.isNotEmpty() == true -> c.waiting!!.first().realtime2.ifEmpty { c.lockSubtitle }
             c.kind == AmapTransitCard.Card.KIND_TRANSFER -> c.secondaryLine.ifEmpty { c.secondary }
-            c.kind == AmapTransitCard.Card.KIND_ARRIVAL && rightBadgeText.isNotEmpty() -> {
+            c.kind == AmapTransitCard.Card.KIND_ARRIVAL && rawBadgeText.isNotEmpty() -> {
                 val dest = trip.destStation.trim()
-                if (dest.isNotEmpty() && dest != primaryText) "出站前往 $dest" else "请留意出站口方向"
+                if (dest.isNotEmpty() && dest != primaryText) "请从 ${rawBadgeText} 出站前往 $dest" else "请留意 ${rawBadgeText} 出站方向"
             }
             else -> c.secondary.ifEmpty { c.secondaryLine }
+        }
+        val secondaryText = if (showQr && rawBadgeText.isNotEmpty() && !baseSecondaryText.contains(rawBadgeText)) {
+            if (baseSecondaryText.isEmpty()) "建议 $rawBadgeText 出站" else "$baseSecondaryText · $rawBadgeText"
+        } else {
+            baseSecondaryText
         }
 
         rv.setTextViewText(R.id.ns_primary, primaryText)
@@ -193,11 +205,6 @@ internal object TransitRemoteViews {
         rv.setTextViewText(R.id.ns_secondary, secondaryText)
         rv.setTextColor(R.id.ns_secondary, secondaryColor)
 
-        val showQr = cfg.showQrShortcut && !aod && qrTap != null && (
-            c.kind == AmapTransitCard.Card.KIND_WAITING ||
-                c.kind == AmapTransitCard.Card.KIND_ARRIVAL ||
-                (c.kind == AmapTransitCard.Card.KIND_RIDING && c.status == TransitCodes.NEXT_DESTINATION && isFinalTransitLeg(trip))
-            )
         if (showQr) {
             rv.setImageViewIcon(
                 R.id.ns_qr_btn,
@@ -377,12 +384,6 @@ internal object TransitRemoteViews {
             rv.setTextViewText(textId, node.name)
             rv.setViewVisibility(badgeId, View.GONE)
         }
-    }
-
-    private fun isFinalTransitLeg(trip: AmapTransitCard.Trip): Boolean {
-        val idx = trip.currentIndex()
-        if (idx < 0) return true
-        return (idx + 1 until trip.navi.size).none { TransitCodes.isBusOrSubway(trip.navi[it].type) }
     }
 
     private fun formatNodeText(node: AmapTransitCard.Node): String {

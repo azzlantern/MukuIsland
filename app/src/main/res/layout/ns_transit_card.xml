@@ -108,6 +108,9 @@
                     android:fontFamily="mipro-demibold"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:shadowColor="#22000000"
+                    android:shadowDy="0.5"
+                    android:shadowRadius="1.5"
                     android:textSize="22sp" />
 
                 <TextView
@@ -119,6 +122,9 @@
                     android:fontFamily="mipro"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:shadowColor="#1E000000"
+                    android:shadowDy="0.5"
+                    android:shadowRadius="1.2"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -177,6 +183,9 @@
                     android:maxLines="1"
                     android:maxWidth="136dp"
                     android:paddingEnd="4dp"
+                    android:shadowColor="#22000000"
+                    android:shadowDy="0.5"
+                    android:shadowRadius="1.2"
                     android:textSize="11sp" />
 
                 <LinearLayout
